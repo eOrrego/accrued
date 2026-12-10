@@ -21,7 +21,7 @@ Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `carda
 
 You need the Lace wallet with preprod selected in its network settings and a few test ADA from the Cardano testnet faucet. One wallet plays both the employer and the employee.
 
-Open the hosted demo at **[accrued-demo.netlify.app](https://accrued-demo.netlify.app)**, or run the app locally with [just](https://just.systems), Aiken and Node.js:
+Open the hosted demo at **[accrued-demo.netlify.app](https://accrued-demo.netlify.app)**, or run the app locally with [just](https://just.systems), Aiken v1.1.24 and Node.js 22 or later:
 
 ```bash
 git clone https://github.com/eOrrego/accrued && cd accrued
@@ -248,6 +248,8 @@ The library is pre-release and not audited: its behavior and script hashes may c
 ## Devnet: Yaci DevKit
 
 The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
+
+The integration tests need the Yaci DevKit CLI, installed with `npm install -g @bloxbean/yaci-devkit@0.12.0`. Without it, `just test` skips them.
 
 ```bash
 just test-integration
