@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`payslip.md`](payslip.md): the payroll protocol: payslips, the vesting
+  locks they collect, and the rules of the `payslip` validator.
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
   generated project. Replace it with your own protocol's spec.
