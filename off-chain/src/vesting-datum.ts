@@ -76,7 +76,9 @@ export function decodeVestingDatum(cbor: string): VestingDatum {
  * isPayableInstance reports whether `utxo`, holding `datum`, is a salary lock
  * that the payroll of `payslipPolicy` and `employerKeyHash` can create: rules
  * P4 to P7 of the `payslip` validator, without the limits that Settings sets
- * (the maximum per payslip and the minimum claim window).
+ * (the maximum per payslip and the minimum claim window). The value has to
+ * hold only lovelace, but not the whole total, because a partial claim leaves
+ * the rest of the salary at the same address.
  *
  * Reading payslips uses it to skip UTxOs that anyone can send to a lock
  * address with a datum of their own.
@@ -97,8 +99,18 @@ export function isPayableInstance(
   const [asset, ...rest] = vesting;
   if (!asset || rest.length > 0 || asset.policyId !== "" || asset.assetName !== "") return false;
   if (asset.total <= 0n) return false;
-  const units = utxo.output.amount.filter((a) => BigInt(a.quantity) > 0n);
-  if (units.some((a) => a.unit !== "lovelace")) return false;
-  const lovelace = units.reduce((sum, a) => sum + BigInt(a.quantity), 0n);
-  return lovelace >= asset.total;
+  return utxo.output.amount.every((a) => a.unit === "lovelace" || BigInt(a.quantity) === 0n);
+}
+
+/**
+ * readVestingDatum returns the inline datum of `utxo` decoded as a
+ * `VestingDatum`, or null when the UTxO has no inline datum or another one.
+ */
+export function readVestingDatum(utxo: UTxO): VestingDatum | null {
+  if (!utxo.output.plutusData) return null;
+  try {
+    return decodeVestingDatum(utxo.output.plutusData);
+  } catch {
+    return null;
+  }
 }

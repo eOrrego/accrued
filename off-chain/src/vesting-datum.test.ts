@@ -94,8 +94,11 @@ describe("vesting datum", () => {
     }
     const withToken = instance(genuine, [{ unit: POLICY + NAME, quantity: "1" }]);
     expect(isPayableInstance(withToken, genuine, POLICY, EMPLOYER)).toBe(false);
-    const short = { ...genuine, vesting: [{ policyId: "", assetName: "", total: 6_000_000n }] };
-    expect(isPayableInstance(instance(short), short, POLICY, EMPLOYER)).toBe(false);
+  });
+
+  it("isPayableInstance accepts an instance that a partial claim left below its total", () => {
+    const claimed = { ...genuine, vesting: [{ policyId: "", assetName: "", total: 6_000_000n }] };
+    expect(isPayableInstance(instance(claimed), claimed, POLICY, EMPLOYER)).toBe(true);
   });
 
   it("isPayableInstance rejects an instance outside the vesting script", () => {

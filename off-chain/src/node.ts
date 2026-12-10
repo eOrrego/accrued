@@ -10,6 +10,9 @@ import {
 } from "@meshsdk/core";
 
 import { GiftCardContract } from "./contract.js";
+import { KoiosProvider } from "./koios-provider.js";
+import { Payroll } from "./payroll.js";
+import { withRetry } from "./retry.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -32,13 +35,15 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set → a local devnet is up (e.g. Yaci DevKit). Use a
 //     YaciProvider against its Blockfrost-compatible API; no API key is
 //     needed, and the devnet's faucet (YACI_ADMIN_URL) can fund wallets.
-//   • INDEXER_URL absent → Demeter's Blockfrost-compatible API, which needs
-//     DEMETER_API_KEY.
-export type ChainProvider = BlockfrostProvider | YaciProvider;
+//   • INDEXER_URL absent and DEMETER_API_KEY set → Demeter's
+//     Blockfrost-compatible API, with each request retried on a 429.
+//   • neither → Koios for CARDANO_NETWORK, with KOIOS_TOKEN when set.
+export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "koios"; network: string; token?: string };
 
 export type GiftCardEnv = {
   network: Network;
@@ -57,10 +62,9 @@ export type EnvResult =
  * and the gitignored `.env.local` for secrets) without overriding anything
  * already set in `process.env`.
  *
- * Connecting to a local devnet (INDEXER_URL set): requires MNEMONIC.
- * Connecting to Demeter (INDEXER_URL absent): requires DEMETER_API_KEY and
- * MNEMONIC. CARDANO_NETWORK is optional (preview | preprod | mainnet;
- * default preview).
+ * Every connection requires MNEMONIC. A local devnet (INDEXER_URL) wins over
+ * Demeter (DEMETER_API_KEY), and Demeter wins over Koios, which needs no key.
+ * CARDANO_NETWORK is optional (preview | preprod | mainnet; default preview).
  */
 export function loadEnv(
   envFiles = ["../.env", ".env.local", ".env"],
@@ -82,12 +86,18 @@ export function loadEnv(
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
-  } else {
+  } else if ((process.env.DEMETER_API_KEY ?? "").trim()) {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
     provider = {
       kind: "blockfrost",
       url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
+    };
+  } else {
+    const token = (process.env.KOIOS_TOKEN ?? "").trim();
+    provider = {
+      kind: "koios",
+      network: network === "mainnet" ? "api" : network,
+      token: token || undefined,
     };
   }
 
@@ -114,8 +124,9 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
+  if (config.kind === "koios") return new KoiosProvider(config.network, config.token);
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider(config.url);
+  return withRetry(new BlockfrostProvider(config.url));
 }
 
 /**
@@ -226,6 +237,26 @@ export async function createGiftCardContractFromEnv(options: {
   });
 
   return { contract, settings, wallet, provider };
+}
+
+/**
+ * Wire up the provider, the wallet and the payroll in `deployment`, seen from
+ * the wallet of the environment's MNEMONIC.
+ */
+export async function createPayrollFromEnv(options: {
+  env: GiftCardEnv;
+  deployment: SettingsDeployment;
+}): Promise<{
+  payroll: Payroll;
+  wallet: MeshWallet;
+  provider: ChainProvider;
+  network: NetworkInput;
+}> {
+  const { env, deployment } = options;
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const payroll = new Payroll({ provider, wallet, network, deployment });
+  return { payroll, wallet, provider, network };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

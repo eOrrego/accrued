@@ -1,0 +1,55 @@
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { KoiosProvider } from "./koios-provider.js";
+
+// A local HTTP server stands in for Koios, so the tests exercise the
+// provider's real requests and answers.
+let server: Server | undefined;
+afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
+
+async function koios(
+  answer: (path: string) => { status: number; body: unknown },
+): Promise<{ url: string; requests: { path: string; headers: IncomingHttpHeaders }[] }> {
+  const requests: { path: string; headers: IncomingHttpHeaders }[] = [];
+  server = createServer((req, res) => {
+    requests.push({ path: req.url ?? "", headers: req.headers });
+    const { status, body } = answer(req.url ?? "");
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, requests };
+}
+
+describe("KoiosProvider", () => {
+  it("fetchAddressUTxOs fails when the POST answers 429", async () => {
+    const { url } = await koios(() => ({ status: 429, body: "Too Many Requests" }));
+    await expect(new KoiosProvider(url).fetchAddressUTxOs("addr_test1x")).rejects.toMatchObject({
+      status: 429,
+      message: "the UTxOs of addr_test1x cannot be read because Koios answered 429",
+    });
+  });
+
+  it("sends no authorization header without a token, and the token when given", async () => {
+    const { url, requests } = await koios(() => ({ status: 200, body: [] }));
+    await expect(new KoiosProvider(url).fetchAddressUTxOs("addr_test1x")).resolves.toEqual([]);
+    await new KoiosProvider(url, "secret").fetchAddressUTxOs("addr_test1x");
+    expect(requests.map((r) => r.headers.authorization)).toEqual([undefined, "Bearer secret"]);
+  });
+
+  it("answers blocks/latest from the tip", async () => {
+    const { url, requests } = await koios(() => ({
+      status: 200,
+      body: [{ block_time: 1_765_000_000, abs_slot: 123, block_no: 45 }],
+    }));
+    await expect(new KoiosProvider(url).get("blocks/latest")).resolves.toEqual({
+      time: 1_765_000_000,
+      slot: 123,
+      height: 45,
+    });
+    expect(requests.map((r) => r.path)).toEqual(["/tip"]);
+  });
+});

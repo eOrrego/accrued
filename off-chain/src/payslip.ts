@@ -27,7 +27,7 @@ import {
 import { bundledBlueprint, findValidator, type SettingsRef } from "./contract.js";
 import { mergeParts } from "./parts.js";
 import type { PayrollParams } from "./settings.js";
-import { decodeVestingDatum, isPayableInstance, vestingHash } from "./vesting-datum.js";
+import { isPayableInstance, readVestingDatum, vestingHash } from "./vesting-datum.js";
 
 // The payroll's transactions around the `payslip` validator. Paying a period
 // mints one payslip per employee and locks each salary in a linear vesting
@@ -259,7 +259,7 @@ export async function payslips(
       }
       const name = unit.slice(policy.length);
       for (const instance of await fetchAddressUTxOs(lockAddress(txBuilder, name))) {
-        const datum = readDatum(instance);
+        const datum = readVestingDatum(instance);
         if (datum && isPayableInstance(instance, datum, policy, employerKeyHash)) {
           found.push({ unit, holding, instance, datum });
         }
@@ -267,13 +267,4 @@ export async function payslips(
     }
   }
   return found;
-}
-
-function readDatum(utxo: UTxO): VestingDatum | null {
-  if (!utxo.output.plutusData) return null;
-  try {
-    return decodeVestingDatum(utxo.output.plutusData);
-  } catch {
-    return null;
-  }
 }

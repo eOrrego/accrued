@@ -8,6 +8,7 @@ import {
   mConStr1,
   networkConfig,
   type NetworkInput,
+  type PartEntry,
   resolveScriptHash,
   toMeshUtxo,
   TxBuilder,
@@ -242,7 +243,12 @@ export type SettingsInput = {
  * deployment to persist once it is submitted.
  */
 export async function launchSettings(
-  input: SettingsInput & { applyDelay?: number; params?: PayrollParams },
+  input: SettingsInput & {
+    applyDelay?: number;
+    params?: PayrollParams;
+    /** Parts added to the launch transaction, derived from the new deployment. */
+    extraParts?: (deployment: SettingsDeployment) => PartEntry[];
+  },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
@@ -267,7 +273,9 @@ export async function launchSettings(
     applyAuth: { kind: "key", hash: authKeyHash },
     networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
   });
-  const built = await builder.build(parts, { payer: input.wallet });
+  const built = await builder.build([parts, input.extraParts?.(deployment) ?? []], {
+    payer: input.wallet,
+  });
   return { built, deployment };
 }
 
@@ -304,19 +312,21 @@ export class ProtocolSettings {
 
   /**
    * Build the transaction that proposes `params` as the new payroll
-   * parameters, valid from `now` (default: the chain's). Returns the built,
-   * UNSIGNED transaction and the earliest time (POSIX ms) it can be applied.
+   * parameters, valid from `now` (default: the chain's) for `ttlMs`. Returns
+   * the built, UNSIGNED transaction and the earliest time (POSIX ms) it can be
+   * applied.
    */
   async proposeParams(
     params: PayrollParams,
     now?: number,
+    ttlMs = PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
     const timing = {
       validFrom,
       applyDelay: this.deployment.applyDelay,
-      ttlMs: PROPOSE_TTL_MS,
+      ttlMs,
     };
     const parts = proposeParts({
       ...timing,

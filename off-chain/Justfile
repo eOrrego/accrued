@@ -1,5 +1,5 @@
-# Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
-# the Settings protocol's pause flag
+# Off-chain component (MeshJS + contracts-library, beta) — the payroll: salary
+# periods paid as vesting instances claimed with a payslip token
 # Part of accrued
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
@@ -30,31 +30,39 @@ test: _install
 dev: _install
     npm run start
 
-# Launch the Settings instance (pause_protocol = false), owned by your wallet's
-# key, and save it to settings.json. Gift cards are bound to it. <delay> is the
-# minimum ms between proposing a change and applying it.
+# Launch the payroll: the Settings instance with the payroll parameters, owned
+# by your wallet's key (the employer), plus the payslip credential
+# registration. Saves it to settings.json. <delay> is the minimum ms between
+# proposing a change and applying it.
 settings-init delay="0": _install
     npx tsx src/cli.ts settings-init {{delay}}
 
-# Pause the protocol: propose pause_protocol = true, then apply it.
+# Pause the payroll: propose paused = true, then apply it. Claims keep working.
 pause: _install
     npx tsx src/cli.ts pause
 
-# Unpause the protocol: propose pause_protocol = false, then apply it.
+# Unpause the payroll: propose paused = false, then apply it.
 unpause: _install
     npx tsx src/cli.ts unpause
 
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
+# Pay a period: one payslip and one salary lock per employee, written as
+# <address>:<lovelace>,... Submits to the local devnet if one is running
+# (INDEXER_URL in ../.env), else to Demeter (DEMETER_API_KEY) or Koios. Needs
+# MNEMONIC either way — see .env.example. Fails while the payroll is paused.
+pay employees period="": _install
+    npx tsx src/cli.ts pay {{employees}} {{period}}
 
-# Redeem the gift card produced by the create transaction <txhash>. Fails while
-# the protocol is paused.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# List the payslips your wallet holds and what each one has locked.
+list: _install
+    npx tsx src/cli.ts list
+
+# Claim what your payslips have accrued. Works while the payroll is paused.
+claim unit="": _install
+    npx tsx src/cli.ts claim {{unit}}
+
+# Recover what the payment <txhash> left unclaimed, after its recovery time.
+recover txhash: _install
+    npx tsx src/cli.ts recover {{txhash}}
 
 clean:
     @rm -rf node_modules dist
