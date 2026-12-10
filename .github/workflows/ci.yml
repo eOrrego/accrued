@@ -1,0 +1,33 @@
+# Builds the project and runs every test on each push, including the
+# end-to-end run against a throwaway Yaci DevKit devnet. The off-chain
+# Justfile installs its dependencies with npm, the same path a fresh clone takes.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: aiken-lang/setup-aiken@1728a4be43be099752e22d8b841706caaa6fdd88 # v1.0.4
+        with:
+          version: v1.1.24
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - name: Install Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0
+      - name: Build
+        run: just build
+      - name: Test, with the end-to-end run against a local devnet
+        run: just test
+        env:
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
