@@ -19,7 +19,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * createProvider returns the provider that reads the chain and submits, through
  * the proxy of the dev server or of the hosting, which holds the keys. It is
- * Demeter when app/.env has DEMETER_API_KEY, and Koios otherwise.
+ * Demeter on the dev server when app/.env has DEMETER_API_KEY, and Koios
+ * otherwise, which includes every production build.
  */
 export const createProvider = (): PayrollProvider => {
   const url = `${window.location.origin}${__PROVIDER_PATH__}`;

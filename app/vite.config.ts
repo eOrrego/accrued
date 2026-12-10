@@ -6,12 +6,14 @@ import { defineConfig } from "vitest/config";
 // The network comes from the root .env, the connection seam of the project.
 // The provider keys come from app/.env and stay on the dev server: the proxy
 // adds them to each request, so they never reach the browser bundle.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const seam = loadEnv(mode, "..", "");
   const secrets = loadEnv(mode, ".", "");
   const network = seam.CARDANO_NETWORK || "preprod";
   const koiosHost = network === "mainnet" ? "api.koios.rest" : `${network}.koios.rest`;
-  const demeterKey = secrets.DEMETER_API_KEY;
+  // A production build always reads through Koios, the provider that public/_redirects
+  // proxies on a static host. The Demeter key only applies to the dev server's proxy.
+  const demeterKey = command === "serve" ? secrets.DEMETER_API_KEY : undefined;
   const koiosPath = `/koios-${network}`;
   const demeterPath = `/demeter-${network}`;
 
