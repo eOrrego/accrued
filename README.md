@@ -67,6 +67,90 @@ The market ran on preprod from the web app too. An employee listed a payslip and
 | List a payslip for 9 ADA, and withdraw that listing | [`e3bb774dcd26db4f4153771f92e97724a25ec32fe0f66ae7910e5361a8a1a211`](https://preprod.cardanoscan.io/transaction/e3bb774dcd26db4f4153771f92e97724a25ec32fe0f66ae7910e5361a8a1a211), [`f18d6bdc8611bbd482b9c4337877bad9e79ab7c17d823f068d971215d90cc868`](https://preprod.cardanoscan.io/transaction/f18d6bdc8611bbd482b9c4337877bad9e79ab7c17d823f068d971215d90cc868) |
 | List the 10 ADA payslip for 9 ADA | [`683bafbace5deb71dedb9567cbb5dfa42634e08e51f9276e5775c2f259d41066`](https://preprod.cardanoscan.io/transaction/683bafbace5deb71dedb9567cbb5dfa42634e08e51f9276e5775c2f259d41066) |
 | Buy it from another account: the seller gets 8.91 ADA and the treasury 1.5 ADA, the lowest an output holds, for a 0.09 ADA fee | [`2f83d06927922a4fd33c66d4e5961598eb19528de2b4502062ab9ed9290e76f8`](https://preprod.cardanoscan.io/transaction/2f83d06927922a4fd33c66d4e5961598eb19528de2b4502062ab9ed9290e76f8) |
+| The buyer claims 4.545833 ADA from the hosted demo, and the rest keeps accruing for the payslip | [`40856a362f10c91d5e8d9091dcd28989d02f5c2a5ed871b8ef0688c97113a9fc`](https://preprod.cardanoscan.io/transaction/40856a362f10c91d5e8d9091dcd28989d02f5c2a5ed871b8ef0688c97113a9fc) |
+
+## Security
+
+The `payslip` and `listing` validators were reviewed against the 33 eUTxO vulnerability classes of the `review-contract` skill of [cardano-dev-skills](https://github.com/cardano-foundation/cardano-dev-skills). No critical, high or medium finding is open, and the low and informational ones are listed under *Known limits*. Every rule of [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md) has its own Aiken test, and the devnet end-to-end test runs the whole cycle against the compiled scripts.
+
+| Invariant | Rules | Tests |
+|---|---|---|
+| Only the employer mints payslips, while the payroll is not paused, each name once and each with its instance | P1 to P10 | `rejects_without_employer_signature`, `rejects_when_paused`, `rejects_unspent_seed`, `rejects_extra_mint`, `rejects_repeated_lock_ix` |
+| Every instance born with a payslip can be collected: an inline datum naming the payslip, only ADA, at least its total and a claim window | P4 to P7 | `rejects_lock_with_other_stake`, `rejects_key_beneficiary`, `rejects_underfunded_lock`, `rejects_lock_with_other_tokens`, `rejects_short_recovery_window` |
+| Only the holder of a payslip claims its instance, and a payslip claims no other instance | W1, W2 | `rejects_claim_without_payslip`, `rejects_payslip_as_reference_input`, `rejects_payslip_of_other_instance`, `prop_claim_authorized_iff_every_instance_has_its_payslip` |
+| The credential that authorizes claims is never deregistered or delegated | R1, R2 | `rejects_deregistration`, `rejects_delegation`, step 9 of the end-to-end test |
+| A buy pays the seller at their exact address and the treasury its fee, once per listing | M1, M5 | `rejects_one_payment_for_two_listings`, `rejects_seller_paid_at_other_stake`, `rejects_seller_paid_without_tag`, `rejects_unpaid_fee`, `prop_fee_split_is_exact` |
+| A buyer pays only for a payslip that collects at least the price, with time left to collect it | M3, M4 | `rejects_price_over_instance`, `rejects_recovery_inside_buyer_window`, `rejects_buy_after_deadline`, `rejects_unbounded_validity`, `rejects_instance_of_other_payslip` |
+| Only the seller takes back a listed payslip without paying | L1 | `rejects_withdraw_without_seller`, `rejects_withdraw_signed_by_stake_key` |
+
+Threat model:
+
+- Anyone can create UTxOs at an instance address or at the market address, with any datum. The web app, the CLI and the off-chain library read an instance only when it passes P4 to P7, and a listing only when it holds its payslip. The end-to-end test sends a forged instance and a UTxO without a datum to an instance address.
+- Whoever builds a transaction chooses its outputs and its validity interval. A claim accrues up to the lower bound of the interval, a buy must end before the listing's deadline, and the payments of a buy carry the listing's output reference as their datum, so one payment never pays two listings.
+- The employer is trusted with the payroll: one key pays, pauses and recovers what is left after `recovery_time`. A claim never reads Settings, so pausing never stops a claim.
+
+Known limits:
+
+- A buy only has to pay the seller the price minus the fee. A buyer who builds the transaction by hand keeps the ADA the listing holds next to the payslip, about 1.7 ADA. The web app and the CLI pay it back to the seller.
+- A payment checks how long its claim window lasts, not that it lies ahead. An employer can pay a period that is already recoverable and recover it at once. A buyer is covered by M4 at the moment of the buy.
+- The `payslip` withdrawal also approves a transaction without instances of its payroll. It only matters to a contract that names this credential as its authorizer, which accrued never does.
+- `listing` accepts a price of zero or below. Only the seller who locks the payslip there loses, and the web app does not show such a listing.
+- `buyer_window` is one minute on preprod, and it is the buyer's only protection against an instance the seller created. A market for real salaries needs days.
+- A payslip is a native token that moves between wallets without the market, so the 1% fee applies only to sales through it. Each payroll has its own market, because `listing` takes the payslip policy as a parameter.
+- ContractsLibrary is pre-release and not audited, and neither is accrued.
+
+## Costs
+
+Fees of the transactions above on preprod, read from Koios. Every transaction carries the scripts it runs.
+
+| Transaction | Fee | Size |
+|---|---|---|
+| Create a payroll: Settings and the `payslip` credential registration | 0.490705 ADA, plus a 2 ADA credential deposit that is never refunded | 7,342 bytes |
+| Pay a period to one employee | 0.391712 ADA | 4,781 bytes |
+| Pay a period to two employees | 0.427898 ADA | 5,201 bytes |
+| Claim a salary with its payslip | 0.452133 to 0.472248 ADA | 6,325 to 6,575 bytes |
+| Recover what was not claimed | 0.262239 ADA | 2,325 bytes |
+| List a payslip | 0.177337 ADA | 498 bytes |
+| Withdraw a listing | 0.277022 ADA | 2,699 bytes |
+| Buy a payslip | 0.306186 ADA, plus the 1% market fee, which sends the treasury at least 1.5 ADA | 2,975 bytes |
+
+One payment pays at most 28 employees: on a local devnet, 28 use 15.5 of the 16.5 million memory units a transaction may use, for a 2.04 ADA fee and 14,218 bytes, and 29 do not fit. The web app pays up to 24 per period, and 16 cost 1.12 ADA. `off-chain/src/limits.integration.test.ts` measures it.
+
+## Roadmap
+
+accrued answers three open explorations of ContractsLibrary with code that runs on preprod:
+
+- [#39 Streaming Payments / Payroll](https://github.com/input-output-hk/contracts-library/issues/39) asks whether streaming is a distinct contract or a configuration of Linear Vesting. accrued pays salaries with the library's vesting contract unchanged: the beneficiary is a script credential, and the claim withdraws zero from it. Partial claims keep the rest at the same address with the same datum.
+- [#41 Token Wrapper / Receipt](https://github.com/input-output-hk/contracts-library/issues/41): the payslip is a receipt for one vesting instance. Its name is derived from the consumed seed and the instance's output index, so each payslip claims exactly one instance and can be sold on its own.
+- [#42 Emergency Pause / Circuit-Breaker](https://github.com/input-output-hk/contracts-library/issues/42): `paused` lives in the payroll's Settings instance and the payment reads it as a reference input. Pausing stops new payments and never blocks a claim.
+
+Next:
+
+- Close the known limits on-chain: pay the listing's ADA back to the seller in M1, and anchor the claim window to the transaction's validity range in P6.
+- A buyer window of days and a multi-signature employer, for real salaries.
+- Payments larger than one transaction, split into batches of the measured maximum.
+- An audit before mainnet, together with the audit of ContractsLibrary.
+
+## DevEx feedback
+
+What worked:
+
+- `cardano-init` went from scaffold to green tests, with an ephemeral Yaci devnet, in about 4 minutes.
+- The vesting contract of ContractsLibrary composed with a custom mint, a custom withdrawal and a custom spend without changes.
+- Mesh v2 takes Lace's CIP-30 API directly as the payer of `TxBuilder.build`, and every claim from the browser confirmed on the first try.
+- The public Koios tier answered every request of the preprod deploy, with no rate limit.
+
+What cost time:
+
+- `cardano-init` 0.6.1, run inside another git repository, skips `git init` and the first commit without a message.
+- ContractsLibrary asks for `customSlotConfig` outside the public networks but does not say where it comes from. Yaci reports `system_start` and `slot_length` in seconds, Mesh takes milliseconds, and `system_start` changes on every devnet start.
+- `buildLockTx` calls `complete()`, so it locks one instance per transaction. Locking several in one payment needs `assertLockValue`, `vestingScriptAddress` and `vestingDatumToData`, which no document mentions.
+- Blockfrost closed sign-ups and shuts down its testnet APIs this month, while the template's CLI asks for `BLOCKFROST_PROJECT_ID` outside the devnet. A Koios key can only be registered from a mainnet wallet.
+- Mesh's `KoiosProvider.fetchAddressUTxOs` returns an empty list on any error, so a rate limit looks like an empty wallet. Its `submitTx` reports every HTTP 400 as a ledger rejection, including `TxCmdTxSubmitConnectionError`, when Koios cannot reach its node and the transaction never reached the chain.
+- CIP-30 returns network id 0 for both preview and preprod, and Lace submits through its own backend. An app on preprod waited for a transaction Lace had sent to preview. Lace also lists new UTxOs about 2.5 minutes after Koios.
+- The production build of the app rendered a blank page: Rollup ordered the circular CommonJS requires of `@harmoniclabs/cbor` differently from Node. `build.commonjsOptions.strictRequires` fixes it, and the dev server never shows the problem.
+- Yaci's faucet answers 500 for a few seconds after the devnet starts, which failed one CI run. When a port is taken, the test only says it timed out, and the cause is in `devnet/.yaci-devnet.log`.
+- `aiken check` prints JSON instead of the PASS and FAIL table without a terminal, and `aiken fmt --check` does not name the files it would change.
 
 ## Preparation before the hackathon
 

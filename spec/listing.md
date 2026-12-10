@@ -84,6 +84,12 @@ transaction fixes by reference the instance the buyer read.
 transaction and chooses the destination. If a third party runs `Buy`, it pays
 the full price and the seller is paid all the same.
 
+M1 pays the seller `price - fee`, not the lovelace the listing holds next to
+the payslip. A buyer who builds the transaction by hand keeps that lovelace,
+and the off-chain code pays it back to the seller. Nothing bounds `price`
+below: a listing with a price of zero or less only costs its own seller, and
+the off-chain code neither creates nor lists one.
+
 The output of M5 meets the ledger's minimum ADA. The off-chain code sends at
 least 1.5 ADA to the treasury, so with a price below 150 ADA, 1% is below that
 amount and the buyer adds the difference.

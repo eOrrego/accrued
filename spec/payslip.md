@@ -131,3 +131,9 @@ CBOR tag of a constructor.
   instance against P4 to P7 and ignore the rest.
 - The locked ADA is not delegated.
 - The employer is a single key.
+- P6 bounds the length of the claim window, not its position in time. An
+  employer can pay a period whose `recovery_time` has passed and recover it at
+  once. A buyer of the payslip is covered by M4 of [listing.md](listing.md).
+- `withdraw` also accepts a transaction without inputs under W1. Only a
+  contract that names `Script(own hash)` as its authorizer for something other
+  than a vesting `Claim` relies on it, and the payroll has none.
