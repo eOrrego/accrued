@@ -1,0 +1,28 @@
+# App component (Vite + React) — the employee's view of accrued: payslips,
+# the salary accruing second by second, and the claim with the payslip.
+# Part of accrued
+#
+# The app imports the off-chain library ("accrued-off-chain", file:../off-chain)
+# and reads CARDANO_NETWORK from the root .env. Provider keys go in app/.env
+# (see .env.example): the dev server's proxy adds them to each request.
+
+# Install dependencies only when needed — node_modules is missing, or
+# package.json changed since the last install.
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Build the off-chain library the app imports, then the app into dist/.
+build: _install
+    @just -f ../off-chain/Justfile build
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+# Serve the app on http://localhost:5180 against the network of the root .env.
+dev: _install
+    @just -f ../off-chain/Justfile build
+    @npm run --silent dev -- --port 5180
+
+clean:
+    rm -rf dist node_modules

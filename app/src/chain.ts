@@ -1,0 +1,143 @@
+import {
+  BlockfrostProvider,
+  type BuiltTx,
+  type Cip30WalletApi,
+  toMeshUtxo,
+  TxBuilder,
+} from "@meshsdk/core";
+import { KoiosProvider, type PayrollProvider, waitForTx, withRetry } from "accrued-off-chain";
+
+declare const __NETWORK__: "preview" | "preprod" | "mainnet";
+declare const __PROVIDER_PATH__: string;
+declare const __PROVIDER_KIND__: "koios" | "demeter";
+
+/** The network the app works on, from CARDANO_NETWORK in the root .env. */
+export const NETWORK = __NETWORK__;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * createProvider returns the provider that reads the chain and submits, through
+ * the proxy of the dev server or of the hosting, which holds the keys. It is
+ * Demeter when app/.env has DEMETER_API_KEY, and Koios otherwise.
+ */
+export const createProvider = (): PayrollProvider => {
+  const url = `${window.location.origin}${__PROVIDER_PATH__}`;
+  return __PROVIDER_KIND__ === "demeter"
+    ? withRetry(new BlockfrostProvider(url))
+    : new KoiosProvider(url);
+};
+
+/** A wallet connected through CIP-30, with the name the app shows. */
+export type Wallet = { name: string; api: Cip30WalletApi };
+
+type Cip30Entry = { name?: string; enable(): Promise<Cip30WalletApi> };
+
+const displayName = (key: string, entry: Cip30Entry) => {
+  const name = entry.name ?? key;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+
+/** installedWallets lists the CIP-30 wallets of this browser by their key in window.cardano. */
+export const installedWallets = (): { key: string; name: string }[] => {
+  const cardano = (window as { cardano?: Record<string, Cip30Entry> }).cardano ?? {};
+  return Object.entries(cardano)
+    .filter(([, entry]) => typeof entry?.enable === "function")
+    .map(([key, entry]) => ({ key, name: displayName(key, entry) }));
+};
+
+/** connectWallet asks the wallet `key` of window.cardano for access. */
+export const connectWallet = async (key: string): Promise<Wallet> => {
+  const entry = (window as { cardano?: Record<string, Cip30Entry> }).cardano?.[key];
+  if (entry === undefined) {
+    throw new Error(`the wallet cannot be connected because ${key} is not installed in this browser`);
+  }
+  return { name: displayName(key, entry), api: await entry.enable() };
+};
+
+/** walletAddress returns the change address of the wallet in bech32. */
+export const walletAddress = async (wallet: Wallet, provider: PayrollProvider): Promise<string> =>
+  (await new TxBuilder({ network: NETWORK, provider }).readPayer(wallet.api)).changeAddress;
+
+/**
+ * walletOnNetwork checks that the wallet works on the app's network: the
+ * provider has to find one of the UTxOs the wallet lists. CIP-30 reports the
+ * same network id for preview and preprod, so the id alone cannot tell them
+ * apart.
+ */
+export const walletOnNetwork = async (wallet: Wallet, provider: PayrollProvider): Promise<void> => {
+  const { utxos } = await new TxBuilder({ network: NETWORK, provider }).readPayer(wallet.api);
+  const [first] = utxos.map(toMeshUtxo);
+  if (first === undefined) {
+    throw new Error(
+      `the wallet cannot be connected because ${wallet.name} has no funds on ${NETWORK}, and it needs some test ADA from the ${NETWORK} faucet`,
+    );
+  }
+  const found = (await provider.fetchAddressUTxOs(first.output.address)).some(
+    (utxo) =>
+      utxo.input.txHash === first.input.txHash && utxo.input.outputIndex === first.input.outputIndex,
+  );
+  if (!found) {
+    throw new Error(
+      `the wallet cannot be connected because ${wallet.name} is on a network other than ${NETWORK}, and ${NETWORK} has to be selected in the network settings of ${wallet.name}`,
+    );
+  }
+};
+
+/**
+ * walletSynced waits until the wallet lists an output of `txHash`. A wallet
+ * indexes the chain on its own and can offer an input that a confirmed
+ * transaction already spent, so the next transaction waits for it.
+ */
+export const walletSynced = async (
+  wallet: Wallet,
+  provider: PayrollProvider,
+  txHash: string,
+  timeoutMs = 180_000,
+): Promise<void> => {
+  const builder = new TxBuilder({ network: NETWORK, provider });
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { utxos } = await builder.readPayer(wallet.api);
+    if (utxos.map(toMeshUtxo).some((utxo) => utxo.input.txHash === txHash)) return;
+    await wait(3000);
+  }
+  throw new Error(`${wallet.name} did not list the outputs of ${txHash} in time`);
+};
+
+/**
+ * submitWithWallet signs `built` with the wallet, which chooses its own keys,
+ * submits it through the provider, and waits until the chain and the wallet
+ * both show it. `onStep` receives the step in progress for the view.
+ */
+export const submitWithWallet = async (
+  built: BuiltTx,
+  wallet: Wallet,
+  provider: PayrollProvider,
+  onStep: (step: string) => void,
+): Promise<string> => {
+  onStep(`Sign in ${wallet.name}`);
+  await built.sign();
+  onStep("Submitting");
+  await built.submit({ submitter: provider });
+  onStep("Waiting for confirmation");
+  await waitForTx(provider, built.txHash, await walletAddress(wallet, provider));
+  onStep(`Waiting for ${wallet.name} to sync`);
+  await walletSynced(wallet, provider, built.txHash);
+  return built.txHash;
+};
+
+/**
+ * withReadRetry runs a chain read up to 10 times, 3 s apart. A public indexer
+ * can answer with a rate limit or lag behind a transaction just submitted.
+ */
+export const withReadRetry = async <T>(read: () => Promise<T>): Promise<T> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (attempt >= 10) throw error;
+      await wait(3000);
+    }
+  }
+};
