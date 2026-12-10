@@ -10,7 +10,7 @@ An employer locks a pay period's salary in a ContractsLibrary vesting contract, 
 
 ## Status
 
-Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. The payroll is deployed on preprod through Koios; the Demeter path is not tested yet. The web app covers both sides, tested on preprod with Lace: the employer creates a payroll, pays a period and recovers what was not claimed, and the employee watches each salary accrue second by second and claims it. Next: selling a payslip to an investor from the web app.
+Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. The payroll is deployed on preprod through Koios; the Demeter path is not tested yet. The web app covers both sides, tested on preprod with Lace: the employer creates a payroll, pays a period and recovers what was not claimed, and the employee watches each salary accrue second by second and claims it. The payslip market is done on-chain and off-chain: the `listing` validator, specified in [`spec/listing.md`](spec/listing.md) and tested rule by rule, sells a payslip for a price with a 1% protocol fee, and the end-to-end test lists, withdraws and sells a payslip through it on the devnet. Next: selling and buying payslips from the web app.
 
 ## Try it in 5 minutes
 
@@ -90,6 +90,9 @@ When a component provisions a local devnet, its `dev` writes the connection deta
 ## On-chain: Aiken
 
 The `on-chain/` directory contains the smart contract logic written in Aiken.
+
+- `payslip` pays a period and authorizes each claim for the holder of the payslip: [`spec/payslip.md`](spec/payslip.md).
+- `listing` is the payslip market. A seller lists a payslip with a price and a deadline. A buyer pays the price, of which the seller gets all but the 1% fee and the treasury gets the fee, and takes the payslip. Each buy checks that the payslip's vesting instance holds at least the price and leaves the buyer time to claim it: [`spec/listing.md`](spec/listing.md).
 
 ```bash
 just build-on-chain

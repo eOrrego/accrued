@@ -4,9 +4,11 @@ import {
   type BuiltTx,
   deserializeAddress,
   MeshWallet,
+  mOutputReference,
   output,
   serializeData,
   TxBuilder,
+  type UTxO,
   YaciProvider,
 } from "@meshsdk/core";
 import {
@@ -19,14 +21,26 @@ import { describe, expect, it } from "vitest";
 import { hasBundledBlueprint } from "./contract.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { launchPayroll, Payroll } from "./payroll.js";
+import {
+  buyParts,
+  feeOf,
+  findInstance,
+  listingScript,
+  listings,
+  listParts,
+  withdrawListingParts,
+} from "./listing.js";
 import { payslipPolicy } from "./payslip.js";
+import type { ListingProtocol } from "./protocol.js";
 import { chainTime, type PayrollParams } from "./settings.js";
+import { readVestingDatum } from "./vesting-datum.js";
 
 // End-to-end run of a payroll against a local Yaci devnet: launch it, pay a
 // period to two employees, claim with and without the payslip, pause it, sell
-// a payslip to an investor, recover what is left, and try to deregister the
-// payslip credential. It runs only when a devnet is up (INDEXER_URL) and the
-// blueprint is bundled, like the template's integration test.
+// a payslip to an investor through the market, recover what is left, and try
+// to deregister the payslip credential. It runs only when a devnet is up
+// (INDEXER_URL) and the blueprint is bundled, like the template's integration
+// test.
 
 for (const path of ["../.env", ".env.local", ".env"]) {
   if (existsSync(path)) loadDotenv({ path, override: false });
@@ -214,15 +228,87 @@ const PERIOD_MS = 120_000;
     expect(again1.instance.input.txHash).toBe(claim1.txHash);
     await submit(await payroll(employee1.wallet).claim(again1), employee1.address);
 
-    // 7. Employee 2 sells the payslip to the investor, who claims it all
-    // after the end of the period.
+    // 7. Employee 2 lists the payslip, withdraws the listing [L1] and lists it
+    // again. Before the end of the period, the investor buys it: employee 2
+    // gets the price minus the fee and the treasury gets the fee, both tagged
+    // with the listing [M1-M5]. A payment tagged with another listing [M1] and
+    // a buy that reads the third party's forged instance [M4] fail first.
+    // The investor then claims it all after the end of the period.
+    const market: ListingProtocol = {
+      feeBps: 100,
+      buyerWindowMs: PARAMS.minClaimWindow,
+      treasury: third.address,
+    };
+    const listing = listingScript(policy, market);
+    const price = 4_000_000n;
+    const openListings = () =>
+      listings(builder, listing, policy, (address) => provider.fetchAddressUTxOs(address));
+    const list = async () => {
+      const parts = listParts({
+        txBuilder: builder,
+        script: listing,
+        unit: slip2.unit,
+        payslipPolicy: policy,
+        seller: employee2.address,
+        price,
+        deadline: slip2.datum.endTime,
+      });
+      await submit(await builder.build(parts, { payer: employee2.wallet }), employee2.address);
+      const [listed] = await poll(openListings, (found) => found.length === 1);
+      return listed;
+    };
+    const withdrawn = await list();
+    expect(withdrawn.listing).toEqual({
+      seller: employee2.address,
+      payslipName: slip2.unit.slice(policy.length),
+      price,
+      deadline: slip2.datum.endTime,
+    });
     await submit(
-      await builder.build(
-        [output({ address: investor.address, value: { [slip2.unit]: 1n } })],
-        { payer: employee2.wallet },
-      ),
-      investor.address,
+      await builder.build(withdrawListingParts({ script: listing, open: withdrawn }), {
+        payer: employee2.wallet,
+      }),
+      employee2.address,
     );
+    await poll(openListings, (found) => found.length === 0);
+    const open = await list();
+    const instance = await findInstance(builder, policy, open, (address) =>
+      provider.fetchAddressUTxOs(address),
+    );
+    expect(instance?.utxo.output.address).toBe(slip2.address);
+    const now = await chainTime(provider);
+    const buy = (listed = instance!) =>
+      buyParts({ script: listing, open, instance: listed, now, protocol: market });
+    const otherTag = { type: "inline" as const, data: mOutputReference(withdrawn.utxo.input.txHash, 0) };
+    const mistagged = buy().map((part) =>
+      part && !Array.isArray(part) && (part as { label?: string }).label === "seller"
+        ? output({ address: employee2.address, value: { lovelace: 10_000_000n }, datum: otherTag, label: "seller" })
+        : part,
+    );
+    await expect(builder.build(mistagged, { payer: investor.wallet })).rejects.toThrow(
+      /spend "listing": script evaluation failed: Spend\[\d+\] failed/,
+    );
+    const forgedUtxo = (await provider.fetchAddressUTxOs(slip1.address)).find(
+      (u) => readVestingDatum(u)?.beneficiary.kind === "key",
+    )!;
+    await expect(
+      builder.build(buy({ utxo: forgedUtxo, datum: readVestingDatum(forgedUtxo)! }), {
+        payer: investor.wallet,
+      }),
+    ).rejects.toThrow(/spend "listing": script evaluation failed: Spend\[\d+\] failed/);
+    const sale = await submit(await builder.build(buy(), { payer: investor.wallet }), investor.address);
+    const tag = serializeData(mOutputReference(open.utxo.input.txHash, open.utxo.input.outputIndex));
+    const taggedAt = async (address: string) =>
+      (await provider.fetchAddressUTxOs(address)).filter(
+        (u) => u.input.txHash === sale && u.output.plutusData === tag,
+      );
+    const lovelaceOf = (u: UTxO) =>
+      BigInt(u.output.amount.find((a) => a.unit === "lovelace")!.quantity);
+    const [paid] = await taggedAt(employee2.address);
+    expect(lovelaceOf(paid)).toBeGreaterThanOrEqual(price - feeOf(price, market.feeBps));
+    const [fee] = await taggedAt(third.address);
+    expect(lovelaceOf(fee)).toBeGreaterThanOrEqual(feeOf(price, market.feeBps));
+    expect(await openListings()).toEqual([]);
     await waitUntil(provider, slip2.datum.endTime + 1_000);
     const [bought] = await payroll(investor.wallet).payslips();
     expect(bought.unit).toBe(slip2.unit);

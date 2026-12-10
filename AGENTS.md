@@ -75,6 +75,8 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 The employer launches a **Settings** instance from the [contracts-library](https://github.com/input-output-hk/contracts-library) (**beta**) that holds the payroll parameters: `paused`, `max_per_payslip` and `min_claim_window`. Each period is paid by minting one payslip token per employee and locking each salary in a contracts-library **vesting** instance whose beneficiary is the `payslip` script. Whoever holds a payslip claims what has accrued: the claim withdraws zero from the payslip stake credential, which requires an input that holds the payslip. The `payslip` validator is in `on-chain/validators/payslip.ak`, and its specification is [`spec/payslip.md`](spec/payslip.md). Off-chain, `off-chain/src/payroll.ts` builds every payroll transaction, and the CLI (`just -f off-chain/Justfile --list`) drives it.
 
+A holder can sell a payslip through the **market**: the `listing` validator in `on-chain/validators/listing.ak`, specified in [`spec/listing.md`](spec/listing.md). Its fee, buyer window and treasury are validator parameters, set for preprod in `off-chain/src/protocol.ts`, and `off-chain/src/listing.ts` builds the list, buy and withdraw transactions.
+
 The Settings and vesting validators are **not** in `blueprint/plutus.json`: they ship precompiled in `@contracts-library/meshjs`, and on-chain the project uses the `input-output-hk/contracts-library-aiken` package. The library is pre-release and not audited; keep the Aiken and npm package versions pinned and bump them together, and expect breaking changes between v0.x releases.
 
 ## Cardano knowledge: use cardano-dev-skills

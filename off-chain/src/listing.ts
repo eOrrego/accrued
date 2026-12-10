@@ -1,0 +1,348 @@
+import {
+  applyParamsToScript,
+  type Data,
+  deserializeAddress,
+  deserializeDatum,
+  guard,
+  mConStr0,
+  mConStr1,
+  mOutputReference,
+  mPubKeyAddress,
+  mScriptAddress,
+  output,
+  type PartEntry,
+  type PlutusScript,
+  type PubKeyAddress,
+  referenceInput,
+  serializeAddressObj,
+  spend,
+  type TxBuilder,
+  type UTxO,
+  validity,
+} from "@meshsdk/core";
+import type { VestingDatum } from "@contracts-library/meshjs";
+
+import { bundledBlueprint, findValidator } from "./contract.js";
+import { lockAddress } from "./payslip.js";
+import { type ListingProtocol, PROTOCOL } from "./protocol.js";
+import { decodeVestingDatum, vestingHash } from "./vesting-datum.js";
+
+// The payslip market around the `listing` validator. A seller lists a payslip
+// at the market address with a price and a deadline. A buyer pays the seller
+// and the treasury, reads the vesting instance the payslip collects as a
+// reference input, and takes the payslip. The seller can withdraw the listing
+// while nobody has bought it.
+
+/** The terms of a listing, as its inline datum holds them. */
+export type ListingDatum = {
+  /** The seller's full address, which the buy pays. */
+  seller: string;
+  /** The name of the listed payslip under the payslip policy. */
+  payslipName: string;
+  /** The price in lovelace, fee included. */
+  price: bigint;
+  /** The last moment a buy is valid, in POSIX milliseconds. */
+  deadline: number;
+};
+
+/** A listing at the market address that holds its payslip. */
+export type OpenListing = {
+  utxo: UTxO;
+  listing: ListingDatum;
+  /** The payslip's unit: the payslip policy id followed by its name. */
+  unit: string;
+};
+
+/** A vesting instance a listed payslip collects, with its datum. */
+export type ListedInstance = { utxo: UTxO; datum: VestingDatum };
+
+/** The lowest lovelace the buy pays in an output, also when the amount is below it. */
+const MIN_OUTPUT_LOVELACE = 1_500_000n;
+
+/** How long a buy stays valid at most, in milliseconds. */
+const BUY_TTL_MS = 10 * 60_000;
+
+/**
+ * listingScript applies the market's values to the `listing` validator of the
+ * bundled blueprint: the payslip policy it sells, the vesting script of the
+ * instances, the treasury, the fee and the buyer window.
+ */
+export function listingScript(payslipPolicy: string, protocol: ListingProtocol = PROTOCOL): PlutusScript {
+  if (bundledBlueprint === null) {
+    throw new Error(
+      "the listing script cannot be built because no blueprint was bundled and the off-chain `just build` has to run first",
+    );
+  }
+  const code = applyParamsToScript(findValidator(bundledBlueprint, "listing.spend"), [
+    payslipPolicy,
+    vestingHash(),
+    addressToData(protocol.treasury),
+    protocol.feeBps,
+    protocol.buyerWindowMs,
+  ]);
+  return { code, version: "V3" };
+}
+
+/** listingAddress returns the market address, the `listing` script without stake. */
+export function listingAddress(txBuilder: Pick<TxBuilder, "scriptAddress">, script: PlutusScript): string {
+  return txBuilder.scriptAddress(script);
+}
+
+/** feeOf returns the fee on `price` for `feeBps` basis points, rounded down as `listing` does. */
+export function feeOf(price: bigint, feeBps: number = PROTOCOL.feeBps): bigint {
+  return (price * BigInt(feeBps)) / 10_000n;
+}
+
+/**
+ * addressToData returns the Plutus data of a bech32 address, with its payment
+ * and stake credentials, as a validator compares addresses.
+ */
+export function addressToData(address: string): Data {
+  const { pubKeyHash, scriptHash, stakeCredentialHash, stakeScriptCredentialHash } =
+    deserializeAddress(address);
+  const stake = stakeCredentialHash || stakeScriptCredentialHash || undefined;
+  const stakeIsScript = !stakeCredentialHash && Boolean(stakeScriptCredentialHash);
+  return pubKeyHash
+    ? mPubKeyAddress(pubKeyHash, stake, stakeIsScript)
+    : mScriptAddress(scriptHash, stake, stakeIsScript);
+}
+
+/** listingDatumToData returns the inline datum of a listing. */
+export function listingDatumToData(listing: ListingDatum): Data {
+  return mConStr0([addressToData(listing.seller), listing.payslipName, listing.price, listing.deadline]);
+}
+
+type PlutusJson = {
+  constructor?: number | bigint;
+  fields?: PlutusJson[];
+  bytes?: string;
+  int?: number | bigint;
+};
+
+/** withNumberConstructors returns `value` with every constructor index as a number. */
+function withNumberConstructors(value: PlutusJson): PlutusJson {
+  if (value.constructor === undefined || !Array.isArray(value.fields)) return value;
+  return { constructor: Number(value.constructor), fields: value.fields.map(withNumberConstructors) };
+}
+
+/**
+ * readListingDatum reads the inline datum of `utxo` as a listing, with the
+ * seller's address on the network of `utxo`'s own address.
+ *
+ * It returns null for a UTxO without an inline datum or with a datum of
+ * another shape.
+ */
+export function readListingDatum(utxo: UTxO): ListingDatum | null {
+  const cbor = utxo.output.plutusData;
+  if (!cbor) return null;
+  try {
+    const json = deserializeDatum<PlutusJson>(cbor);
+    if (Number(json.constructor) !== 0 || json.fields?.length !== 4) return null;
+    const [seller, name, price, deadline] = json.fields;
+    if (typeof name.bytes !== "string" || price.int === undefined || deadline.int === undefined) return null;
+    const networkId = utxo.output.address.startsWith("addr_test") ? 0 : 1;
+    return {
+      seller: serializeAddressObj(withNumberConstructors(seller) as PubKeyAddress, networkId),
+      payslipName: name.bytes,
+      price: BigInt(price.int),
+      deadline: Number(deadline.int),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function quantityOf(utxo: UTxO, unit: string): bigint {
+  return utxo.output.amount
+    .filter((a) => a.unit === unit)
+    .reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+}
+
+/**
+ * listings returns the open listings of the market: the UTxOs at the market
+ * address whose datum reads as a listing and that hold the payslip it names.
+ * A UTxO without a listing datum, or without its payslip, is skipped.
+ */
+export async function listings(
+  txBuilder: Pick<TxBuilder, "scriptAddress">,
+  script: PlutusScript,
+  payslipPolicy: string,
+  fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
+): Promise<OpenListing[]> {
+  const found: OpenListing[] = [];
+  for (const utxo of await fetchAddressUTxOs(listingAddress(txBuilder, script))) {
+    const listing = readListingDatum(utxo);
+    if (!listing) continue;
+    const unit = payslipPolicy + listing.payslipName;
+    if (quantityOf(utxo, unit) < 1n) continue;
+    found.push({ utxo, listing, unit });
+  }
+  return found;
+}
+
+/**
+ * isCollectableInstance reports whether `utxo`, holding `datum`, is an
+ * instance that the payslip `payslipName` collects with at least `price`
+ * lovelace: rule M4 of `listing`, without the timing, which depends on the
+ * buy.
+ */
+export function isCollectableInstance(
+  utxo: UTxO,
+  datum: VestingDatum,
+  payslipPolicy: string,
+  payslipName: string,
+  price: bigint,
+): boolean {
+  const { scriptHash, stakeScriptCredentialHash } = deserializeAddress(utxo.output.address);
+  if (scriptHash !== vestingHash() || stakeScriptCredentialHash !== payslipName) return false;
+  const { beneficiary, vesting, startTime, endTime } = datum;
+  if (beneficiary.kind !== "script" || beneficiary.hash !== payslipPolicy) return false;
+  const [asset, ...rest] = vesting;
+  if (!asset || rest.length > 0 || asset.policyId !== "" || asset.assetName !== "") return false;
+  if (asset.total <= 0n || startTime >= endTime) return false;
+  return quantityOf(utxo, "lovelace") >= price;
+}
+
+/**
+ * findInstance returns the instance the listed payslip collects, read at its
+ * lock address with `fetchAddressUTxOs`, or null when no UTxO there passes
+ * `isCollectableInstance`. With several, it returns the one with the most
+ * lovelace.
+ */
+export async function findInstance(
+  txBuilder: Pick<TxBuilder, "scriptAddress">,
+  payslipPolicy: string,
+  open: OpenListing,
+  fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
+): Promise<ListedInstance | null> {
+  const { payslipName, price } = open.listing;
+  let best: ListedInstance | null = null;
+  for (const utxo of await fetchAddressUTxOs(lockAddress(txBuilder, payslipName))) {
+    if (!utxo.output.plutusData) continue;
+    let datum: VestingDatum;
+    try {
+      datum = decodeVestingDatum(utxo.output.plutusData);
+    } catch {
+      continue;
+    }
+    if (!isCollectableInstance(utxo, datum, payslipPolicy, payslipName, price)) continue;
+    if (!best || quantityOf(utxo, "lovelace") > quantityOf(best.utxo, "lovelace")) {
+      best = { utxo, datum };
+    }
+  }
+  return best;
+}
+
+/**
+ * listParts returns the output that lists the payslip `unit` at the market
+ * address. The seller's wallet pays it and provides the payslip.
+ *
+ * It throws for a price that is not positive.
+ */
+export function listParts(input: {
+  txBuilder: Pick<TxBuilder, "scriptAddress">;
+  script: PlutusScript;
+  unit: string;
+  payslipPolicy: string;
+  seller: string;
+  price: bigint;
+  deadline: number;
+}): PartEntry[] {
+  const { txBuilder, script, unit, payslipPolicy, seller, price, deadline } = input;
+  if (price <= 0n) {
+    throw new Error("the payslip cannot be listed because the price is not positive");
+  }
+  const payslipName = unit.slice(payslipPolicy.length);
+  return [
+    output({
+      address: listingAddress(txBuilder, script),
+      value: { [unit]: 1n },
+      datum: { type: "inline", data: listingDatumToData({ seller, payslipName, price, deadline }) },
+      label: "listing",
+    }),
+  ];
+}
+
+/** buyUntil returns the latest moment a buy of `open` can be valid at, from `now`. */
+export function buyUntil(
+  open: OpenListing,
+  instance: ListedInstance,
+  now: number,
+  protocol: ListingProtocol = PROTOCOL,
+): number {
+  return Math.min(
+    open.listing.deadline,
+    instance.datum.recoveryTime - protocol.buyerWindowMs,
+    now + BUY_TTL_MS,
+  );
+}
+
+/**
+ * buyParts returns the parts of a buy of `open`: the spend of the listing,
+ * the instance as a reference input, the payment to the seller and the fee to
+ * the treasury, both tagged with the listing's output reference, and the
+ * validity up to `buyUntil`. The seller also gets back the lovelace the
+ * listing held, and each payment holds at least the minimum the buy pays.
+ * The payslip goes to the buyer with the change.
+ *
+ * It throws when the instance holds less than the price, when its recovery
+ * time leaves less than the buyer window after its end, and when the buy can
+ * no longer be valid after `now`.
+ */
+export function buyParts(input: {
+  script: PlutusScript;
+  open: OpenListing;
+  instance: ListedInstance;
+  now: number;
+  protocol?: ListingProtocol;
+}): PartEntry[] {
+  const { script, open, instance, now, protocol = PROTOCOL } = input;
+  const { utxo, listing } = open;
+  if (quantityOf(instance.utxo, "lovelace") < listing.price) {
+    throw new Error("the payslip cannot be bought because its instance holds less than the price");
+  }
+  if (instance.datum.recoveryTime < instance.datum.endTime + protocol.buyerWindowMs) {
+    throw new Error(
+      "the payslip cannot be bought because its recovery time leaves less than the buyer window after its end",
+    );
+  }
+  const until = buyUntil(open, instance, now, protocol);
+  if (until <= now) {
+    throw new Error("the payslip cannot be bought because the listing's deadline has passed");
+  }
+  const fee = feeOf(listing.price, protocol.feeBps);
+  const tag = mOutputReference(utxo.input.txHash, utxo.input.outputIndex);
+  const atLeastMin = (lovelace: bigint) => (lovelace > MIN_OUTPUT_LOVELACE ? lovelace : MIN_OUTPUT_LOVELACE);
+  return [
+    spend.plutus({ utxo, script, redeemer: { data: mConStr0([]) }, label: "listing" }),
+    referenceInput({ utxo: instance.utxo, label: "instance" }),
+    output({
+      address: listing.seller,
+      value: { lovelace: atLeastMin(listing.price - fee + quantityOf(utxo, "lovelace")) },
+      datum: { type: "inline", data: tag },
+      label: "seller",
+    }),
+    fee > 0n &&
+      output({
+        address: protocol.treasury,
+        value: { lovelace: atLeastMin(fee) },
+        datum: { type: "inline", data: tag },
+        label: "fee",
+      }),
+    validity({ until }),
+  ];
+}
+
+/**
+ * withdrawListingParts returns the parts that give the listed payslip back
+ * to the seller: the spend of the listing, signed by the seller's payment
+ * key. The payslip goes to the seller with the change.
+ */
+export function withdrawListingParts(input: { script: PlutusScript; open: OpenListing }): PartEntry[] {
+  const { script, open } = input;
+  const { pubKeyHash } = deserializeAddress(open.listing.seller);
+  return [
+    spend.plutus({ utxo: open.utxo, script, redeemer: { data: mConStr1([]) }, label: "listing" }),
+    guard.pubKey({ keyHash: pubKeyHash }),
+  ];
+}
