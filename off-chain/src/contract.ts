@@ -33,7 +33,7 @@ import { bundledBlueprint } from "./blueprint.generated.js";
 // always knows its validators — consumers never supply them.
 //
 // The `redeem` validator reads the Settings UTxO (a reference input) and
-// refuses to release a gift card while `pause_protocol` is true. Which Settings
+// refuses to release a gift card while the payroll is paused. Which Settings
 // instance it reads is fixed by its parameters (`SettingsRef`).
 
 /** Plutus language version the on-chain validators are compiled to. */

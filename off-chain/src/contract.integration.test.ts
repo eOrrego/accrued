@@ -8,7 +8,7 @@ import { GiftCardContract, hasBundledBlueprint } from "./contract.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import type { BuiltTx } from "@meshsdk/core";
 
-import { launchSettings, ProtocolSettings } from "./settings.js";
+import { DEFAULT_PAYROLL_PARAMS, launchSettings, ProtocolSettings } from "./settings.js";
 
 // End-to-end integration test against a real local devnet (Yaci DevKit):
 // launch a Settings instance, lock a gift card, pause the protocol (redeeming
@@ -113,7 +113,7 @@ async function poll<T>(
     const launch = await launchSettings({ ...settingsInput, applyDelay: 0 });
     await waitForTx(provider, await signAndSubmit(launch.built));
     const settings = new ProtocolSettings({ ...settingsInput, deployment: launch.deployment });
-    expect(await settings.read()).toEqual({ paused: false, pending: null });
+    expect(await settings.read()).toEqual({ params: DEFAULT_PAYROLL_PARAMS, pending: null });
 
     const contract = new GiftCardContract({
       provider,
@@ -123,11 +123,12 @@ async function poll<T>(
     });
 
     const setPaused = async (paused: boolean) => {
-      const proposal = await settings.proposePaused(paused);
+      const params = { ...DEFAULT_PAYROLL_PARAMS, paused };
+      const proposal = await settings.proposeParams(params);
       await waitForTx(provider, await signAndSubmit(proposal.built));
       await waitUntil(provider, proposal.applyAfter);
       await waitForTx(provider, await signAndSubmit(await settings.apply()));
-      expect(await settings.read()).toEqual({ paused, pending: null });
+      expect(await settings.read()).toEqual({ params, pending: null });
     };
 
     // Create: mint a unique token and lock 5 ADA at the redeem script address.

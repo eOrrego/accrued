@@ -12,7 +12,7 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { launchSettings } from "./settings.js";
+import { DEFAULT_PAYROLL_PARAMS, launchSettings, type PayrollParams } from "./settings.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
 // card commands. It submits real transactions when the blueprint is bundled and
@@ -25,6 +25,11 @@ import { launchSettings } from "./settings.js";
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
 //   npx tsx src/cli.ts create <name> <lovelace>
 //   npx tsx src/cli.ts redeem <createTxHash>
+
+/** The payroll parameters as one line of CLI output. */
+const describeParams = (params: PayrollParams): string =>
+  `paused = ${params.paused}, max per payslip = ${params.maxPerPayslip} lovelace, ` +
+  `min claim window = ${params.minClaimWindow} ms`;
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -57,10 +62,10 @@ async function printStatus(): Promise<void> {
   const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
   try {
     const state = await settings.read();
-    console.log(`Settings: pause_protocol = ${state.paused}`);
+    console.log(`Settings: ${describeParams(state.params)}`);
     if (state.pending) {
       const at = new Date(state.pending.applyAfter).toISOString();
-      console.log(`  pending: pause_protocol = ${state.pending.paused} (apply after ${at})`);
+      console.log(`  pending: ${describeParams(state.pending.params)} (apply after ${at})`);
     }
   } catch (err) {
     console.log(err instanceof Error ? err.message : String(err));
@@ -119,7 +124,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
   await waitForTx(provider, txHash, address);
   saveDeployment(deployment);
 
-  console.log("Settings launched with pause_protocol = false.");
+  console.log(`Settings launched with ${describeParams(DEFAULT_PAYROLL_PARAMS)}.`);
   console.log(`  tx: ${txHash}`);
   console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
 }
@@ -130,21 +135,21 @@ async function setPaused(paused: boolean): Promise<void> {
 
   // The settings validator rejects a proposal that doesn't change the value.
   const state = await settings.read();
-  if (state.paused === paused && state.pending === null) {
-    console.log(`Already pause_protocol = ${paused}; nothing to do.`);
+  if (state.params.paused === paused && state.pending === null) {
+    console.log(`Already paused = ${paused}; nothing to do.`);
     return;
   }
 
   let applyAfter: number;
-  if (state.pending?.paused === paused) {
+  if (state.pending?.params.paused === paused) {
     applyAfter = state.pending.applyAfter;
-    console.log(`pause_protocol = ${paused} is already proposed; applying it.`);
+    console.log(`paused = ${paused} is already proposed; applying it.`);
   } else {
-    const proposal = await settings.proposePaused(paused);
+    const proposal = await settings.proposeParams({ ...state.params, paused });
     await proposal.built.sign();
     await proposal.built.submit();
     const proposeTx = proposal.built.txHash;
-    console.log(`Proposed pause_protocol = ${paused}.`);
+    console.log(`Proposed paused = ${paused}.`);
     console.log(`  tx: ${proposeTx}`);
     await waitForTx(provider, proposeTx, address);
     applyAfter = proposal.applyAfter;
@@ -158,7 +163,7 @@ async function setPaused(paused: boolean): Promise<void> {
   await apply.submit();
   const applyTx = apply.txHash;
   await waitForTx(provider, applyTx, address);
-  console.log(`Applied: pause_protocol = ${paused}.`);
+  console.log(`Applied: paused = ${paused}.`);
   console.log(`  tx: ${applyTx}`);
 }
 

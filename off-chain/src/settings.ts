@@ -33,8 +33,8 @@ import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./con
 // (../on-chain/aiken.toml). Bump the two together.
 //
 // The protocol's Settings instance, driven through @contracts-library/meshjs
-// (beta). It holds one value, `{ pause_protocol: Bool }`, that the gift card's
-// `redeem` validator reads. Changing it takes two transactions: `propose` writes
+// (beta). It holds the payroll parameters, `PayrollParams`, that the on-chain
+// validators read. Changing them takes two transactions: `propose` writes
 // the new value as pending, and `apply` makes it current once `applyDelay` ms
 // have passed since the proposal's validity window closed. The library gives
 // each transaction as Mesh `TxBuilder` parts; this module builds them, the same
@@ -71,10 +71,29 @@ export type SettingsDeployment = {
   applyDelay: number;
 };
 
+/**
+ * The parameters an employer sets for a payroll. While `paused` is true, no new
+ * pay period can be paid. `maxPerPayslip` caps the lovelace locked for one
+ * payslip, and `minClaimWindow` is the minimum number of milliseconds between a
+ * period's end and its recovery time.
+ */
+export type PayrollParams = {
+  paused: boolean;
+  maxPerPayslip: bigint;
+  minClaimWindow: number;
+};
+
+/** The parameters a new payroll starts with. */
+export const DEFAULT_PAYROLL_PARAMS: PayrollParams = {
+  paused: false,
+  maxPerPayslip: 1_000_000_000n,
+  minClaimWindow: 120_000,
+};
+
 /** The current value and any pending proposal. */
 export type SettingsState = {
-  paused: boolean;
-  pending: { paused: boolean; applyAfter: number } | null;
+  params: PayrollParams;
+  pending: { params: PayrollParams; applyAfter: number } | null;
 };
 
 /** The contracts-library parameters of a deployment. */
@@ -111,11 +130,18 @@ export function settingsRefFor(
 }
 
 /**
- * `ProtocolSettings { pause_protocol }` as Plutus data: `Constr 0 [Bool]`,
- * where `False` is `Constr 0 []` and `True` is `Constr 1 []`.
+ * `ProtocolSettings { params }` as Plutus data:
+ * `Constr 0 [Constr 0 [Bool, Int, Int]]`, where `False` is `Constr 0 []` and
+ * `True` is `Constr 1 []`.
  */
-export function protocolSettingsData(paused: boolean): Data {
-  return mConStr0([paused ? mConStr1([]) : mConStr0([])]);
+export function protocolSettingsData(params: PayrollParams): Data {
+  return mConStr0([
+    mConStr0([
+      params.paused ? mConStr1([]) : mConStr0([]),
+      params.maxPerPayslip,
+      params.minClaimWindow,
+    ]),
+  ]);
 }
 
 type PlutusJson = {
@@ -133,12 +159,26 @@ function constrIndex(value: PlutusJson | undefined): number | null {
   return typeof index === "number" || typeof index === "bigint" ? Number(index) : null;
 }
 
-function decodePaused(value: PlutusJson | undefined): boolean {
-  const flag = constrIndex(value?.fields?.[0]);
-  if (constrIndex(value) !== 0 || (flag !== 0 && flag !== 1)) {
+function decodeParams(value: PlutusJson | undefined): PayrollParams {
+  const inner = value?.fields?.[0];
+  const [flag, max, window] = inner?.fields ?? [];
+  const paused = constrIndex(flag);
+  if (
+    constrIndex(value) !== 0 ||
+    value?.fields?.length !== 1 ||
+    constrIndex(inner) !== 0 ||
+    inner?.fields?.length !== 3 ||
+    (paused !== 0 && paused !== 1) ||
+    max?.int === undefined ||
+    window?.int === undefined
+  ) {
     throw new Error("Settings value is not a ProtocolSettings record");
   }
-  return flag === 1;
+  return {
+    paused: paused === 1,
+    maxPerPayslip: BigInt(max.int),
+    minClaimWindow: Number(window.int),
+  };
 }
 
 /** Plutus `Option`: `Constr 0 [x]` is Some(x), `Constr 1 []` is None. */
@@ -153,18 +193,18 @@ export function decodeSettings(datumCbor: string): {
 } {
   const json = deserializeDatum<PlutusJson>(datumCbor);
   const [current, next, nextApply] = json.fields ?? [];
-  const paused = decodePaused(current);
+  const params = decodeParams(current);
   const nextValue = decodeOption(next);
   const nextApplyValue = decodeOption(nextApply);
   const pending =
     nextValue && nextApplyValue?.int !== undefined
-      ? { paused: decodePaused(nextValue), applyAfter: Number(nextApplyValue.int) }
+      ? { params: decodeParams(nextValue), applyAfter: Number(nextApplyValue.int) }
       : null;
   return {
-    state: { paused, pending },
+    state: { params, pending },
     datum: {
-      current: protocolSettingsData(paused),
-      next: pending ? protocolSettingsData(pending.paused) : null,
+      current: protocolSettingsData(params),
+      next: pending ? protocolSettingsData(pending.params) : null,
       nextApply: pending ? pending.applyAfter : null,
     },
   };
@@ -196,12 +236,13 @@ export type SettingsInput = {
 /**
  * Build the transaction that launches a new Settings instance owned by the
  * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
- * NFT and locks it with `{ pause_protocol: paused }`. Returns the built, UNSIGNED
+ * NFT and locks it with the payroll `params`, `DEFAULT_PAYROLL_PARAMS` unless
+ * given. Returns the built, UNSIGNED
  * transaction (`await built.sign()` then `await built.submit()`) and the
  * deployment to persist once it is submitted.
  */
 export async function launchSettings(
-  input: SettingsInput & { applyDelay?: number; paused?: boolean },
+  input: SettingsInput & { applyDelay?: number; params?: PayrollParams },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
@@ -219,7 +260,7 @@ export async function launchSettings(
     script: settingsScriptFor(deployment),
     seedUtxo: toMeshUtxo(seed),
     datum: {
-      current: protocolSettingsData(input.paused ?? false),
+      current: protocolSettingsData(input.params ?? DEFAULT_PAYROLL_PARAMS),
       next: null,
       nextApply: null,
     },
@@ -262,12 +303,12 @@ export class ProtocolSettings {
   }
 
   /**
-   * Build the transaction that proposes `{ pause_protocol: paused }`, valid
-   * from `now` (default: the chain's). Returns the built, UNSIGNED transaction
-   * and the earliest time (POSIX ms) it can be applied.
+   * Build the transaction that proposes `params` as the new payroll
+   * parameters, valid from `now` (default: the chain's). Returns the built,
+   * UNSIGNED transaction and the earliest time (POSIX ms) it can be applied.
    */
-  async proposePaused(
-    paused: boolean,
+  async proposeParams(
+    params: PayrollParams,
     now?: number,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
@@ -282,7 +323,7 @@ export class ProtocolSettings {
       script: settingsScriptFor(this.deployment),
       settingsUtxo: utxo,
       datum,
-      newValue: protocolSettingsData(paused),
+      newValue: protocolSettingsData(params),
       proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });

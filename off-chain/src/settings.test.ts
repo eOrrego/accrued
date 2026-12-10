@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   decodeSettings,
+  type PayrollParams,
   protocolSettingsData,
   type SettingsDeployment,
   settingsRefFor,
@@ -17,6 +18,12 @@ const DEPLOYMENT: SettingsDeployment = {
   },
   authKeyHash: "00000000000000000000000000000000000000000000000000000000",
   applyDelay: 0,
+};
+
+const PARAMS: PayrollParams = {
+  paused: false,
+  maxPerPayslip: 1_000_000_000n,
+  minClaimWindow: 120_000,
 };
 
 describe("ProtocolSettings off-chain", () => {
@@ -34,36 +41,54 @@ describe("ProtocolSettings off-chain", () => {
     );
   });
 
-  it.each([true, false])("round-trips pause_protocol = %s through the datum", (paused) => {
+  it.each([true, false])("round-trips payroll params with paused = %s [P2]", (paused) => {
+    const params = { ...PARAMS, paused };
+    const proposed = { ...PARAMS, paused: !paused, minClaimWindow: 600_000 };
     const cbor = serializeData(
       settingsDatumToData({
-        current: protocolSettingsData(paused),
-        next: protocolSettingsData(!paused),
+        current: protocolSettingsData(params),
+        next: protocolSettingsData(proposed),
         nextApply: 1_700_000_000_000,
       }),
       "Mesh",
     );
     expect(decodeSettings(cbor).state).toEqual({
-      paused,
-      pending: { paused: !paused, applyAfter: 1_700_000_000_000 },
+      params,
+      pending: { params: proposed, applyAfter: 1_700_000_000_000 },
     });
   });
 
   it("decodes a datum with no pending proposal", () => {
     const cbor = serializeData(
       settingsDatumToData({
-        current: protocolSettingsData(false),
+        current: protocolSettingsData(PARAMS),
         next: null,
         nextApply: null,
       }),
       "Mesh",
     );
-    expect(decodeSettings(cbor).state).toEqual({ paused: false, pending: null });
+    expect(decodeSettings(cbor).state).toEqual({ params: PARAMS, pending: null });
+  });
+
+  it("encodes the params as the on-chain test reads them [P1]", () => {
+    // The same hex is `off_chain_params` in on-chain/lib/protocol_settings.test.ak.
+    expect(serializeData(protocolSettingsData(PARAMS), "Mesh")).toBe(
+      "d8799fd8799fd879801a3b9aca001a0001d4c0ffff",
+    );
   });
 
   it("rejects a value that is not a ProtocolSettings record", () => {
     const cbor = serializeData(
       settingsDatumToData({ current: mConStr0([5]), next: null, nextApply: null }),
+      "Mesh",
+    );
+    expect(() => decodeSettings(cbor)).toThrow(/not a ProtocolSettings record/);
+  });
+
+  it("rejects params that are not wrapped in a ProtocolSettings record", () => {
+    const unwrapped = mConStr0([mConStr0([]), 1_000_000_000n, 120_000]);
+    const cbor = serializeData(
+      settingsDatumToData({ current: unwrapped, next: null, nextApply: null }),
       "Mesh",
     );
     expect(() => decodeSettings(cbor)).toThrow(/not a ProtocolSettings record/);

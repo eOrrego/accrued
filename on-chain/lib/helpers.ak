@@ -4,7 +4,7 @@ use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
 use contracts_library/settings/types.{SettingsDatum}
-use protocol_settings.{ProtocolSettings}
+use protocol_settings.{PayrollParams, ProtocolSettings}
 
 pub const test_token_name = "hello world"
 
@@ -38,23 +38,46 @@ pub fn mock_input(output_reference: OutputReference) -> Input {
   }
 }
 
+pub const test_max_per_payslip = 1_000_000_000
+
+pub const test_min_claim_window = 120_000
+
+/// The payroll parameters the tests use, with the given `paused` flag.
+pub fn test_params(paused: Bool) -> PayrollParams {
+  PayrollParams {
+    paused,
+    max_per_payslip: test_max_per_payslip,
+    min_claim_window: test_min_claim_window,
+  }
+}
+
 /// The Settings UTxO as a reference input: the settings NFT plus ADA, with
-/// `pause_protocol` as the current value.
-pub fn mock_settings_input(pause_protocol: Bool) -> Input {
-  let current: Data = ProtocolSettings { pause_protocol }
+/// `current` as the datum's current value.
+pub fn mock_settings_input_with(current: Data) -> Input {
   Input {
     output_reference: mock_output_reference(9),
     output: Output {
       address: address.from_script(test_settings_policy),
       value: from_lovelace(2_000_000)
         |> add(test_settings_policy, test_settings_token_name, 1),
-      datum: InlineDatum(SettingsDatum { current, next: None, next_apply: None }),
+      datum: InlineDatum(
+        SettingsDatum { current, next: None, next_apply: None },
+      ),
       reference_script: None,
     },
   }
 }
 
-/// A transaction carrying the Settings UTxO as a reference input.
-pub fn with_settings(tx: Transaction, pause_protocol: Bool) -> Transaction {
-  Transaction { ..tx, reference_inputs: [mock_settings_input(pause_protocol)] }
+/// The Settings UTxO as a reference input, holding `params`.
+pub fn mock_settings_input(params: PayrollParams) -> Input {
+  mock_settings_input_with(ProtocolSettings { params })
+}
+
+/// A transaction carrying the Settings UTxO as a reference input, with the
+/// test parameters and the given `paused` flag.
+pub fn with_settings(tx: Transaction, paused: Bool) -> Transaction {
+  Transaction {
+    ..tx,
+    reference_inputs: [mock_settings_input(test_params(paused))],
+  }
 }

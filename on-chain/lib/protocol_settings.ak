@@ -7,9 +7,9 @@ use contracts_library/settings/utils.{get_settings_datum}
 // the `@contracts-library/meshjs` npm package, which the off-chain component
 // uses to deploy and update it (from the project root):
 //
-//   just -f off-chain/Justfile settings-init   # launch it (pause_protocol = false)
-//   just -f off-chain/Justfile pause           # set pause_protocol = true
-//   just -f off-chain/Justfile unpause         # set pause_protocol = false
+//   just -f off-chain/Justfile settings-init   # launch it (paused = false)
+//   just -f off-chain/Justfile pause           # set paused = true
+//   just -f off-chain/Justfile unpause         # set paused = false
 //
 // The gift card is bound to that deployment's settings NFT through the
 // `redeem` validator's parameters.
@@ -21,7 +21,17 @@ use contracts_library/settings/utils.{get_settings_datum}
 /// them in that single field (e.g. `ProtocolSettings { params: Params }`), or
 /// build your own Settings validator with contracts-library-aiken.
 pub type ProtocolSettings {
-  pause_protocol: Bool,
+  params: PayrollParams,
+}
+
+/// The parameters an employer sets for a payroll. While `paused` is `True`,
+/// no new pay period can be paid. `max_per_payslip` caps the lovelace locked
+/// for one payslip, and `min_claim_window` is the minimum number of
+/// milliseconds between a period's `end_time` and its `recovery_time`.
+pub type PayrollParams {
+  paused: Bool,
+  max_per_payslip: Int,
+  min_claim_window: Int,
 }
 
 /// Read the settings from the transaction's reference input that holds the
