@@ -22,7 +22,12 @@ export default defineConfig(({ mode }) => {
       __PROVIDER_PATH__: JSON.stringify(demeterKey ? `${demeterPath}/api/v0` : `${koiosPath}/api/v1`),
       __PROVIDER_KIND__: JSON.stringify(demeterKey ? "demeter" : "koios"),
     },
-    build: { target: "esnext" },
+    build: {
+      target: "esnext",
+      // @harmoniclabs/cbor is CommonJS with circular requires, where a class extends one
+      // that is still loading. Strict requires load every CommonJS module in Node's order.
+      commonjsOptions: { strictRequires: true },
+    },
     optimizeDeps: { esbuildOptions: { target: "esnext" } },
     resolve: { dedupe: ["@meshsdk/core", "@contracts-library/meshjs"] },
     server: {
