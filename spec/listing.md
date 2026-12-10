@@ -84,8 +84,9 @@ transaction fixes by reference the instance the buyer read.
 transaction and chooses the destination. If a third party runs `Buy`, it pays
 the full price and the seller is paid all the same.
 
-The output of M5 meets the ledger's minimum ADA. With a price below about
-100 ADA, 1% is below that minimum and the buyer adds the difference.
+The output of M5 meets the ledger's minimum ADA. The off-chain code sends at
+least 1.5 ADA to the treasury, so with a price below 150 ADA, 1% is below that
+amount and the buyer adds the difference.
 
 ## Transactions
 

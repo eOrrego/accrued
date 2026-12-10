@@ -21,6 +21,7 @@ import {
   listParts,
   type OpenListing,
   readListingDatum,
+  treasuryPaymentOf,
   withdrawListingParts,
 } from "./listing.js";
 import { lockAddress, payslipName } from "./payslip.js";
@@ -97,6 +98,13 @@ describe("listing", () => {
     expect(feeOf(99n, 100)).toBe(0n);
     expect(feeOf(40_000_000n, 0)).toBe(0n);
     expect(feeOf(40_000_000n, 10_000)).toBe(40_000_000n);
+  });
+
+  it("treasuryPaymentOf raises a small fee to the ledger's minimum and skips a zero fee [M5]", () => {
+    expect(treasuryPaymentOf(9_000_000n, 100)).toBe(1_500_000n);
+    expect(treasuryPaymentOf(400_000_000n, 100)).toBe(4_000_000n);
+    expect(treasuryPaymentOf(40_000_000n, 0)).toBe(0n);
+    expect(treasuryPaymentOf(99n, 100)).toBe(0n);
   });
 
   it("listingDatumToData matches the bytes of the on-chain datum", () => {

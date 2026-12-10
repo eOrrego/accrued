@@ -21,15 +21,8 @@ import { describe, expect, it } from "vitest";
 import { hasBundledBlueprint } from "./contract.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { launchPayroll, Payroll } from "./payroll.js";
-import {
-  buyParts,
-  feeOf,
-  findInstance,
-  listingScript,
-  listings,
-  listParts,
-  withdrawListingParts,
-} from "./listing.js";
+import { buyParts, feeOf } from "./listing.js";
+import { Market } from "./market.js";
 import { payslipPolicy } from "./payslip.js";
 import type { ListingProtocol } from "./protocol.js";
 import { chainTime, type PayrollParams } from "./settings.js";
@@ -239,21 +232,16 @@ const PERIOD_MS = 120_000;
       buyerWindowMs: PARAMS.minClaimWindow,
       treasury: third.address,
     };
-    const listing = listingScript(policy, market);
+    const marketOf = (wallet: Parameters<typeof payroll>[0]) =>
+      new Market({ provider, wallet, network, payslipPolicy: policy, protocol: market });
+    const listing = marketOf(investor.wallet).script;
     const price = 4_000_000n;
-    const openListings = () =>
-      listings(builder, listing, policy, (address) => provider.fetchAddressUTxOs(address));
+    const openListings = () => marketOf(investor.wallet).listings();
     const list = async () => {
-      const parts = listParts({
-        txBuilder: builder,
-        script: listing,
-        unit: slip2.unit,
-        payslipPolicy: policy,
-        seller: employee2.address,
-        price,
-        deadline: slip2.datum.endTime,
-      });
-      await submit(await builder.build(parts, { payer: employee2.wallet }), employee2.address);
+      await submit(
+        await marketOf(employee2.wallet).list(slip2.unit, price, slip2.datum.endTime),
+        employee2.address,
+      );
       const [listed] = await poll(openListings, (found) => found.length === 1);
       return listed;
     };
@@ -264,17 +252,10 @@ const PERIOD_MS = 120_000;
       price,
       deadline: slip2.datum.endTime,
     });
-    await submit(
-      await builder.build(withdrawListingParts({ script: listing, open: withdrawn }), {
-        payer: employee2.wallet,
-      }),
-      employee2.address,
-    );
+    await submit(await marketOf(employee2.wallet).withdraw(withdrawn), employee2.address);
     await poll(openListings, (found) => found.length === 0);
     const open = await list();
-    const instance = await findInstance(builder, policy, open, (address) =>
-      provider.fetchAddressUTxOs(address),
-    );
+    const { instance } = open;
     expect(instance?.utxo.output.address).toBe(slip2.address);
     const now = await chainTime(provider);
     const buy = (listed = instance!) =>
@@ -296,7 +277,7 @@ const PERIOD_MS = 120_000;
         payer: investor.wallet,
       }),
     ).rejects.toThrow(/spend "listing": script evaluation failed: Spend\[\d+\] failed/);
-    const sale = await submit(await builder.build(buy(), { payer: investor.wallet }), investor.address);
+    const sale = await submit(await marketOf(investor.wallet).buy(open), investor.address);
     const tag = serializeData(mOutputReference(open.utxo.input.txHash, open.utxo.input.outputIndex));
     const taggedAt = async (address: string) =>
       (await provider.fetchAddressUTxOs(address)).filter(

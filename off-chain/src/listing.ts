@@ -59,6 +59,8 @@ export type ListedInstance = { utxo: UTxO; datum: VestingDatum };
 /** The lowest lovelace the buy pays in an output, also when the amount is below it. */
 const MIN_OUTPUT_LOVELACE = 1_500_000n;
 
+const atLeastMin = (lovelace: bigint) => (lovelace > MIN_OUTPUT_LOVELACE ? lovelace : MIN_OUTPUT_LOVELACE);
+
 /** How long a buy stays valid at most, in milliseconds. */
 const BUY_TTL_MS = 10 * 60_000;
 
@@ -91,6 +93,17 @@ export function listingAddress(txBuilder: Pick<TxBuilder, "scriptAddress">, scri
 /** feeOf returns the fee on `price` for `feeBps` basis points, rounded down as `listing` does. */
 export function feeOf(price: bigint, feeBps: number = PROTOCOL.feeBps): bigint {
   return (price * BigInt(feeBps)) / 10_000n;
+}
+
+/**
+ * treasuryPaymentOf returns the lovelace a buy at `price` sends to the
+ * treasury. It is the fee raised to the lowest lovelace an output holds, so on
+ * small prices the buyer pays more than the fee, and it is zero when the fee
+ * is zero.
+ */
+export function treasuryPaymentOf(price: bigint, feeBps: number = PROTOCOL.feeBps): bigint {
+  const fee = feeOf(price, feeBps);
+  return fee > 0n ? atLeastMin(fee) : 0n;
 }
 
 /**
@@ -311,8 +324,8 @@ export function buyParts(input: {
     throw new Error("the payslip cannot be bought because the listing's deadline has passed");
   }
   const fee = feeOf(listing.price, protocol.feeBps);
+  const toTreasury = treasuryPaymentOf(listing.price, protocol.feeBps);
   const tag = mOutputReference(utxo.input.txHash, utxo.input.outputIndex);
-  const atLeastMin = (lovelace: bigint) => (lovelace > MIN_OUTPUT_LOVELACE ? lovelace : MIN_OUTPUT_LOVELACE);
   return [
     spend.plutus({ utxo, script, redeemer: { data: mConStr0([]) }, label: "listing" }),
     referenceInput({ utxo: instance.utxo, label: "instance" }),
@@ -322,10 +335,10 @@ export function buyParts(input: {
       datum: { type: "inline", data: tag },
       label: "seller",
     }),
-    fee > 0n &&
+    toTreasury > 0n &&
       output({
         address: protocol.treasury,
-        value: { lovelace: atLeastMin(fee) },
+        value: { lovelace: toTreasury },
         datum: { type: "inline", data: tag },
         label: "fee",
       }),

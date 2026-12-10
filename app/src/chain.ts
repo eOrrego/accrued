@@ -88,21 +88,24 @@ export const walletOnNetwork = async (wallet: Wallet, provider: PayrollProvider)
  * walletSynced waits until the wallet lists an output of `txHash`. A wallet
  * indexes the chain on its own and can offer an input that a confirmed
  * transaction already spent, so the next transaction waits for it.
+ *
+ * It returns false when the wallet has not listed it by `timeoutMs`. The
+ * transaction is confirmed by then, so a slow wallet does not fail it.
  */
 export const walletSynced = async (
   wallet: Wallet,
   provider: PayrollProvider,
   txHash: string,
   timeoutMs = 180_000,
-): Promise<void> => {
+): Promise<boolean> => {
   const builder = new TxBuilder({ network: NETWORK, provider });
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const { utxos } = await builder.readPayer(wallet.api);
-    if (utxos.map(toMeshUtxo).some((utxo) => utxo.input.txHash === txHash)) return;
+    if (utxos.map(toMeshUtxo).some((utxo) => utxo.input.txHash === txHash)) return true;
     await wait(3000);
   }
-  throw new Error(`${wallet.name} did not list the outputs of ${txHash} in time`);
+  return false;
 };
 
 /**
@@ -119,8 +122,9 @@ const withLedgerReason = (error: unknown): unknown => {
 
 /**
  * submitWithWallet signs `built` with the wallet, which chooses its own keys,
- * submits it through the provider, and waits until the chain and the wallet
- * both show it. `onStep` receives the step in progress for the view, and
+ * submits it through the provider, and waits until the chain shows it and,
+ * for up to three minutes, until the wallet does too. It returns once the
+ * chain confirms it even if the wallet is still behind. `onStep` receives the step in progress for the view, and
  * `onSubmitted` the transaction hash as soon as the provider accepts it, so
  * the view can keep track of it even if the wait fails.
  */

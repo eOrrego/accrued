@@ -269,3 +269,9 @@ select {
   margin-top: 12px;
   font-size: 14px;
 }
+
+.sell {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}

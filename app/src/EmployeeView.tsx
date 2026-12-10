@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
+import { Market, Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
 import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
+import { latestDeadline, LISTING_OPTIONS, readListing } from "./market";
 import { encodePayrollId } from "./payrolls";
 import { explorer, formatTime, useNow } from "./shared";
 
@@ -12,7 +13,8 @@ type Row = { payroll: Payroll; payrollId: string; slip: Payslip };
 /**
  * EmployeeView lists the payslips that the connected wallet holds in every
  * known payroll, shows what each one has accrued second by second from the
- * local clock, and claims it with the payslip.
+ * local clock, and claims it with the payslip. It also lists a payslip for
+ * sale in the market of its payroll, with what is left in it.
  */
 export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
   const now = useNow();
@@ -20,6 +22,10 @@ export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ unit: string; step: string } | null>(null);
   const [lastClaim, setLastClaim] = useState<string | null>(null);
+  const [lastListing, setLastListing] = useState<string | null>(null);
+  const [selling, setSelling] = useState<string | null>(null);
+  const [priceText, setPriceText] = useState("");
+  const [openForMs, setOpenForMs] = useState<number>(LISTING_OPTIONS[0].ms);
 
   const instances = useMemo(
     () =>
@@ -66,6 +72,39 @@ export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
     }
   };
 
+  const sell = async ({ payroll, slip }: Row) => {
+    setError(null);
+    setLastListing(null);
+    setBusy({ unit: slip.unit, step: "Building the listing" });
+    try {
+      const { price, deadline } = readListing({
+        priceText,
+        openForMs,
+        remaining: lovelaceOf(slip.instance.output.amount),
+        datum: slip.datum,
+        now: Date.now(),
+      });
+      const market = new Market({
+        provider,
+        wallet: wallet.api,
+        network: NETWORK,
+        payslipPolicy: payroll.policy,
+      });
+      const built = await market.list(slip.unit, price, deadline);
+      const txHash = await submitWithWallet(built, wallet, provider, (step) =>
+        setBusy({ unit: slip.unit, step }),
+      );
+      setLastListing(txHash);
+      setSelling(null);
+      setPriceText("");
+      await load();
+    } catch (cause) {
+      setError(`the payslip cannot be listed because ${(cause as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (rows === null && error === null) return <p className="muted">Reading your payslips…</p>;
 
   return (
@@ -81,6 +120,14 @@ export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
         <p className="success">
           Claimed.{" "}
           <a href={`${explorer}/transaction/${lastClaim}`} target="_blank" rel="noreferrer">
+            See the transaction
+          </a>
+        </p>
+      )}
+      {lastListing && (
+        <p className="success">
+          Listed for sale. Buyers find it in the Market tab.{" "}
+          <a href={`${explorer}/transaction/${lastListing}`} target="_blank" rel="noreferrer">
             See the transaction
           </a>
         </p>
@@ -125,8 +172,53 @@ export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
                 <dd>{formatTime(slip.datum.endTime)}</dd>
               </dl>
               <button onClick={() => void claim(row)} disabled={busy !== null || claimable === 0n}>
-                {working ? busy.step : "Claim"}
+                {working && selling !== slip.unit ? busy.step : "Claim"}
               </button>
+              {selling === slip.unit ? (
+                <div className="sell">
+                  <label className="field">
+                    <span className="label">Price in ADA, for the {formatAda(inInstance)} ADA left</span>
+                    <input
+                      className="amount"
+                      inputMode="decimal"
+                      placeholder="ADA"
+                      value={priceText}
+                      onChange={(event) => setPriceText(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="label">Open for</span>
+                    <select value={openForMs} onChange={(event) => setOpenForMs(Number(event.target.value))}>
+                      {LISTING_OPTIONS.map((option) => (
+                        <option key={option.ms} value={option.ms}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="actions">
+                    <button onClick={() => void sell(row)} disabled={busy !== null}>
+                      {working ? busy.step : "List for sale"}
+                    </button>
+                    <button className="link" onClick={() => setSelling(null)} disabled={busy !== null}>
+                      Cancel
+                    </button>
+                  </p>
+                </div>
+              ) : (
+                latestDeadline(slip.datum) > now && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setSelling(slip.unit);
+                      setPriceText("");
+                    }}
+                    disabled={busy !== null || inInstance === 0n}
+                  >
+                    Sell the remainder
+                  </button>
+                )
+              )}
             </article>
           );
         })}

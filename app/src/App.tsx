@@ -14,6 +14,7 @@ import {
 import { EmployeeView } from "./EmployeeView";
 import { EmployerView } from "./EmployerView";
 import { Home } from "./Home";
+import { InvestorView } from "./InvestorView";
 import { decodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
 
 const demo = deployed as SettingsDeployment;
@@ -32,7 +33,7 @@ const openPayrolls = (): { payrolls: SettingsDeployment[]; linked: boolean; erro
   return { payrolls: knownPayrolls(window.localStorage, demo), linked: id !== null, error };
 };
 
-type Tab = "payslips" | "payrolls";
+type Tab = "payslips" | "payrolls" | "market";
 
 export const App = () => {
   const provider = useMemo(createProvider, []);
@@ -115,8 +116,14 @@ export const App = () => {
             <button className={tab === "payrolls" ? "active" : ""} onClick={() => setTab("payrolls")}>
               Your payrolls
             </button>
+            <button className={tab === "market" ? "active" : ""} onClick={() => setTab("market")}>
+              Market
+            </button>
           </nav>
           {tab === "payslips" && <EmployeeView wallet={wallet} provider={provider} payrolls={payrolls} />}
+          {tab === "market" && (
+            <InvestorView wallet={wallet} provider={provider} payrolls={payrolls} walletAddress={address} />
+          )}
           {tab === "payrolls" &&
             (openPayroll === null ? (
               <Home

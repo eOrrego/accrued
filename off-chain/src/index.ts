@@ -13,6 +13,7 @@ export * from "./parts.js";
 export * from "./payslip.js";
 export * from "./listing.js";
 export * from "./protocol.js";
+export * from "./market.js";
 export * from "./vesting-datum.js";
 export * from "./payroll.js";
 export * from "./koios-provider.js";
