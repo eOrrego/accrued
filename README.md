@@ -14,7 +14,7 @@ Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `carda
 
 - Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued-demo.netlify.app](https://accrued-demo.netlify.app). *Deployed on preprod* lists a transaction for each step.
 - Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
-- Not tested: the app and the CLI with a Demeter key. Both run on the public Koios tier.
+- Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
 - Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
 
 ## Try it in 5 minutes
@@ -73,6 +73,7 @@ The market ran on preprod from the web app too. An employee listed a payslip and
 | List the 10 ADA payslip for 9 ADA | [`683bafbace5deb71dedb9567cbb5dfa42634e08e51f9276e5775c2f259d41066`](https://preprod.cardanoscan.io/transaction/683bafbace5deb71dedb9567cbb5dfa42634e08e51f9276e5775c2f259d41066) |
 | Buy it from another account: the seller gets 8.91 ADA and the treasury 1.5 ADA, the lowest an output holds, for a 0.09 ADA fee | [`2f83d06927922a4fd33c66d4e5961598eb19528de2b4502062ab9ed9290e76f8`](https://preprod.cardanoscan.io/transaction/2f83d06927922a4fd33c66d4e5961598eb19528de2b4502062ab9ed9290e76f8) |
 | The buyer claims 4.545833 ADA from the hosted demo, and the rest keeps accruing for the payslip | [`40856a362f10c91d5e8d9091dcd28989d02f5c2a5ed871b8ef0688c97113a9fc`](https://preprod.cardanoscan.io/transaction/40856a362f10c91d5e8d9091dcd28989d02f5c2a5ed871b8ef0688c97113a9fc) |
+| Pay a 1-hour period of 5 ADA from the CLI through Demeter instead of Koios | [`8506a978dbbf486b9c7686cc0a543ca16100f44cffe7d3b7228d828eb927ac64`](https://preprod.cardanoscan.io/transaction/8506a978dbbf486b9c7686cc0a543ca16100f44cffe7d3b7228d828eb927ac64) |
 
 ## Security
 
@@ -144,6 +145,7 @@ What worked:
 - The vesting contract of ContractsLibrary composed with a custom mint, a custom withdrawal and a custom spend without changes.
 - Mesh v2 takes Lace's CIP-30 API directly as the payer of `TxBuilder.build`, and every claim from the browser confirmed on the first try.
 - The public Koios tier answered every request of the preprod deploy, with no rate limit.
+- A free Demeter port for preprod took two minutes, and the template's `DEMETER_API_KEY` moved the CLI and the app to it with no code change.
 
 What cost time:
 
@@ -155,6 +157,7 @@ What cost time:
 - CIP-30 returns network id 0 for both preview and preprod, and Lace submits through its own backend. An app on preprod waited for a transaction Lace had sent to preview. Lace also lists new UTxOs about 2.5 minutes after Koios.
 - The production build of the app rendered a blank page: Rollup ordered the circular CommonJS requires of `@harmoniclabs/cbor` differently from Node. `build.commonjsOptions.strictRequires` fixes it, and the dev server never shows the problem.
 - Yaci's faucet answers 500 for a few seconds after the devnet starts, which failed one CI run. When a port is taken, the test only says it timed out, and the cause is in `devnet/.yaci-devnet.log`.
+- The Demeter console shows the endpoint on `dmtr.host` with the key apart, while the template puts the key in a `demeter.run` host. The template's form works on preprod, and the console does not show it.
 - `aiken check` prints JSON instead of the PASS and FAIL table without a terminal, and `aiken fmt --check` does not name the files it would change.
 
 ## Preparation before the hackathon
@@ -224,7 +227,7 @@ The `app/` directory is the web app, with a tab for each side. Connect a CIP-30 
 just -f app/Justfile dev    # http://localhost:5180
 ```
 
-The app reads chain data and submits through a proxy of the dev server: Koios by default, or Demeter when `app/.env` sets `DEMETER_API_KEY` (see [`app/.env.example`](app/.env.example)). The proxy adds the key to each request, so it never reaches the browser. The hosted demo serves the same build from Netlify, where the rule in `app/public/_redirects` proxies `/koios-preprod/*` to Koios preprod without a key.
+The app reads chain data and submits through a proxy of the dev server: Koios by default, or Demeter when `app/.env` sets `DEMETER_API_KEY` (see [`app/.env.example`](app/.env.example)). The proxy adds the key to each request, so it never reaches the browser. A production build always reads through Koios: the hosted demo serves it from Netlify, where the rule in `app/public/_redirects` proxies `/koios-preprod/*` to Koios preprod without a key.
 
 ## contracts-library (beta)
 
