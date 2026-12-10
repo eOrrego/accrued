@@ -1,0 +1,104 @@
+import { deserializeAddress, deserializeDatum, resolveScriptHash, type UTxO } from "@meshsdk/core";
+import { type Credential, type VestingDatum, vestingScript } from "@contracts-library/meshjs";
+
+// Reading the vesting instances a period payment creates. Each instance is a
+// UTxO at the linear vesting script of @contracts-library/meshjs, staked to
+// its payslip's name, whose inline datum names the payslip policy as the
+// beneficiary and the employer as the locker.
+
+/** vestingHash returns the hash of the linear vesting script the payroll locks salaries in. */
+export function vestingHash(): string {
+  return resolveScriptHash(vestingScript().code, "V3");
+}
+
+type PlutusJson = {
+  constructor?: number | bigint;
+  fields?: PlutusJson[];
+  list?: PlutusJson[];
+  bytes?: string;
+  int?: number | bigint;
+};
+
+const NOT_VESTING = "the datum is not a vesting datum";
+
+function constrIndex(value: PlutusJson | undefined): number | null {
+  const index = value?.constructor;
+  return typeof index === "number" || typeof index === "bigint" ? Number(index) : null;
+}
+
+function fields(value: PlutusJson | undefined, index: number, count: number): PlutusJson[] {
+  if (constrIndex(value) !== index || value?.fields?.length !== count) throw new Error(NOT_VESTING);
+  return value.fields;
+}
+
+function bytes(value: PlutusJson | undefined): string {
+  if (typeof value?.bytes !== "string") throw new Error(NOT_VESTING);
+  return value.bytes;
+}
+
+function int(value: PlutusJson | undefined): bigint {
+  const n = value?.int;
+  if (typeof n !== "number" && typeof n !== "bigint") throw new Error(NOT_VESTING);
+  return BigInt(n);
+}
+
+function credential(value: PlutusJson | undefined): Credential {
+  const kind = constrIndex(value);
+  if (kind !== 0 && kind !== 1) throw new Error(NOT_VESTING);
+  const [hash] = fields(value, kind, 1);
+  return { kind: kind === 0 ? "key" : "script", hash: bytes(hash) };
+}
+
+/**
+ * decodeVestingDatum reads the CBOR of an inline datum as a `VestingDatum`,
+ * the layout the vesting script and the `payslip` validator decode.
+ *
+ * It throws when the datum has any other shape, such as a Settings datum.
+ */
+export function decodeVestingDatum(cbor: string): VestingDatum {
+  const json = deserializeDatum<PlutusJson>(cbor);
+  const [beneficiary, locker, vesting, start, end, recovery] = fields(json, 0, 6);
+  if (!Array.isArray(vesting?.list)) throw new Error(NOT_VESTING);
+  return {
+    beneficiary: credential(beneficiary),
+    locker: credential(locker),
+    vesting: vesting.list.map((asset) => {
+      const [policyId, assetName, total] = fields(asset, 0, 3);
+      return { policyId: bytes(policyId), assetName: bytes(assetName), total: int(total) };
+    }),
+    startTime: Number(int(start)),
+    endTime: Number(int(end)),
+    recoveryTime: Number(int(recovery)),
+  };
+}
+
+/**
+ * isPayableInstance reports whether `utxo`, holding `datum`, is a salary lock
+ * that the payroll of `payslipPolicy` and `employerKeyHash` can create: rules
+ * P4 to P7 of the `payslip` validator, without the limits that Settings sets
+ * (the maximum per payslip and the minimum claim window).
+ *
+ * Reading payslips uses it to skip UTxOs that anyone can send to a lock
+ * address with a datum of their own.
+ */
+export function isPayableInstance(
+  utxo: UTxO,
+  datum: VestingDatum,
+  payslipPolicy: string,
+  employerKeyHash: string,
+): boolean {
+  const { scriptHash, stakeScriptCredentialHash } = deserializeAddress(utxo.output.address);
+  if (scriptHash !== vestingHash() || !stakeScriptCredentialHash) return false;
+  if (utxo.output.scriptRef) return false;
+  const { beneficiary, locker, vesting, startTime, endTime, recoveryTime } = datum;
+  if (beneficiary.kind !== "script" || beneficiary.hash !== payslipPolicy) return false;
+  if (locker.kind !== "key" || locker.hash !== employerKeyHash) return false;
+  if (!(startTime < endTime && endTime < recoveryTime)) return false;
+  const [asset, ...rest] = vesting;
+  if (!asset || rest.length > 0 || asset.policyId !== "" || asset.assetName !== "") return false;
+  if (asset.total <= 0n) return false;
+  const units = utxo.output.amount.filter((a) => BigInt(a.quantity) > 0n);
+  if (units.some((a) => a.unit !== "lovelace")) return false;
+  const lovelace = units.reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+  return lovelace >= asset.total;
+}
