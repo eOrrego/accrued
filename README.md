@@ -10,11 +10,13 @@ An employer locks a pay period's salary in a ContractsLibrary vesting contract, 
 
 ## Status
 
-Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. The payroll is deployed on preprod through Koios; the Demeter path is not tested yet. The web app covers both sides, tested on preprod with Lace: the employer creates a payroll, pays a period and recovers what was not claimed, and the employee watches each salary accrue second by second and claims it. The payslip market is done on-chain and off-chain: the `listing` validator, specified in [`spec/listing.md`](spec/listing.md) and tested rule by rule, sells a payslip for a price with a 1% protocol fee, and the end-to-end test lists, withdraws and sells a payslip through it on the devnet. In the web app, an employee lists what is left of a payslip for sale and an investor buys it in the **Market** tab.
+Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. The payroll is deployed on preprod through Koios; the Demeter path is not tested yet. The web app covers both sides, tested on preprod with Lace: the employer creates a payroll, pays a period and recovers what was not claimed, and the employee watches each salary accrue second by second and claims it. The payslip market is done on-chain and off-chain: the `listing` validator, specified in [`spec/listing.md`](spec/listing.md) and tested rule by rule, sells a payslip for a price with a 1% protocol fee, and the end-to-end test lists, withdraws and sells a payslip through it on the devnet. In the web app, an employee lists what is left of a payslip for sale and an investor buys it in the **Market** tab. The web app is published at [accrued-demo.netlify.app](https://accrued-demo.netlify.app), on preprod.
 
 ## Try it in 5 minutes
 
-You need [just](https://just.systems), Aiken, Node.js, and the Lace wallet with preprod selected in its network settings and a few test ADA from the Cardano testnet faucet. One wallet plays both the employer and the employee.
+You need the Lace wallet with preprod selected in its network settings and a few test ADA from the Cardano testnet faucet. One wallet plays both the employer and the employee.
+
+Open the hosted demo at **[accrued-demo.netlify.app](https://accrued-demo.netlify.app)**, or run the app locally with [just](https://just.systems), Aiken and Node.js:
 
 ```bash
 git clone https://github.com/eOrrego/accrued && cd accrued
@@ -133,7 +135,7 @@ The `app/` directory is the web app, with a tab for each side. Connect a CIP-30 
 just -f app/Justfile dev    # http://localhost:5180
 ```
 
-The app reads chain data and submits through a proxy of the dev server: Koios by default, or Demeter when `app/.env` sets `DEMETER_API_KEY` (see [`app/.env.example`](app/.env.example)). The proxy adds the key to each request, so it never reaches the browser.
+The app reads chain data and submits through a proxy of the dev server: Koios by default, or Demeter when `app/.env` sets `DEMETER_API_KEY` (see [`app/.env.example`](app/.env.example)). The proxy adds the key to each request, so it never reaches the browser. The hosted demo serves the same build from Netlify, where the rule in `app/public/_redirects` proxies `/koios-preprod/*` to Koios preprod without a key.
 
 ## contracts-library (beta)
 
