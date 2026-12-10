@@ -2,11 +2,22 @@
 /target/
 build/
 dist/
+# Blueprints written by `aiken build`; `just build` regenerates them.
+blueprint/plutus.json
+on-chain/plutus.json
 # Generated code (e.g. blueprint bundled into the off-chain library)
 *.generated.ts
 
 # Dependencies
 node_modules/
+# Local pnpm setup; the Justfiles and the CI install with npm.
+pnpm-lock.yaml
+pnpm-workspace.yaml
+
+# Devnet run artifacts
+devnet/.yaci-devnet.log
+devnet/logs/
+devnet/yaci-cli.history
 
 # Environment
 .env.local
