@@ -15,3 +15,4 @@ export * from "./vesting-datum.js";
 export * from "./payroll.js";
 export * from "./koios-provider.js";
 export * from "./retry.js";
+export * from "./confirm.js";
