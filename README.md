@@ -10,7 +10,12 @@ An employer locks a pay period's salary in a ContractsLibrary vesting contract, 
 
 ## Status
 
-Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. The payroll is deployed on preprod through Koios; the Demeter path is not tested yet. The web app covers both sides, tested on preprod with Lace: the employer creates a payroll, pays a period and recovers what was not claimed, and the employee watches each salary accrue second by second and claims it. The payslip market is done on-chain and off-chain: the `listing` validator, specified in [`spec/listing.md`](spec/listing.md) and tested rule by rule, sells a payslip for a price with a 1% protocol fee, and the end-to-end test lists, withdraws and sells a payslip through it on the devnet. In the web app, an employee lists what is left of a payslip for sale and an investor buys it in the **Market** tab. The web app is published at [accrued-demo.netlify.app](https://accrued-demo.netlify.app), on preprod.
+Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
+
+- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued-demo.netlify.app](https://accrued-demo.netlify.app). *Deployed on preprod* lists a transaction for each step.
+- Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
+- Not tested: the app and the CLI with a Demeter key. Both run on the public Koios tier.
+- Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
 
 ## Try it in 5 minutes
 
