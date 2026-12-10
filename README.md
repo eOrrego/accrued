@@ -10,7 +10,7 @@ An employer locks a pay period's salary in a ContractsLibrary vesting contract, 
 
 ## Status
 
-Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. Next: the deployment on preprod, which is the first run against Koios and Demeter, and the frontend. The gift card example from the scaffold stays until the payroll's end-to-end test replaces it.
+Built during the Cardano DevX Hackathon 2026, from 10 to 13 December. Work in progress. Done: the payroll parameters in Settings, the `payslip` validator, specified in [`spec/payslip.md`](spec/payslip.md) and tested rule by rule, the off-chain builders that pay a period and claim a salary with its payslip, and the payroll's CLI, with an end-to-end test that pays, claims, pauses, sells a payslip and recovers on a local devnet. The CI builds the project and runs every test, including that end-to-end test. Next: the deployment on preprod, which is the first run against Koios and Demeter, and the frontend.
 
 ## Preparation before the hackathon
 

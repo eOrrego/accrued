@@ -3,7 +3,7 @@ import {
   createPayrollFromEnv,
   createWalletFromEnv,
   DEPLOYMENT_FILE,
-  type GiftCardEnv,
+  type ChainEnv,
   loadDeployment,
   loadEnv,
   resolveNetwork,
@@ -78,7 +78,7 @@ async function printStatus(): Promise<void> {
   }
 }
 
-function requireEnv(): GiftCardEnv {
+function requireEnv(): ChainEnv {
   if (!hasBundledBlueprint()) {
     throw new Error("No blueprint bundled. Build on-chain first: just -f ../on-chain/Justfile build");
   }
