@@ -140,6 +140,20 @@ describe("listing", () => {
     expect(found).toEqual([open]);
   });
 
+  it("listings skips a listing whose price is not positive", async () => {
+    const priced = (price: bigint, txHash: string) =>
+      utxo(
+        market,
+        [["lovelace", 2_000_000n], [unit, 1n]],
+        serializeData(listingDatumToData({ ...listingTerms, price })),
+        txHash,
+      );
+    const found = await listings(builder, script, POLICY, async (address) =>
+      address === market ? [priced(0n, "f3".repeat(32)), priced(-1n, "f4".repeat(32)), listingUtxo] : [],
+    );
+    expect(found).toEqual([open]);
+  });
+
   it("findInstance keeps an instance the payslip collects with at least the price [M4]", async () => {
     const forged = instanceUtxo(vestingDatum({ beneficiary: { kind: "key", hash: "33".repeat(28) } }), 60_000_000n);
     const tokens = instanceUtxo(

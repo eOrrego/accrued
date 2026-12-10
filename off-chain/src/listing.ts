@@ -173,8 +173,9 @@ function quantityOf(utxo: UTxO, unit: string): bigint {
 
 /**
  * listings returns the open listings of the market: the UTxOs at the market
- * address whose datum reads as a listing and that hold the payslip it names.
- * A UTxO without a listing datum, or without its payslip, is skipped.
+ * address whose datum reads as a listing with a positive price and that hold
+ * the payslip it names. A UTxO without such a datum, or without its payslip,
+ * is skipped.
  */
 export async function listings(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
@@ -185,7 +186,7 @@ export async function listings(
   const found: OpenListing[] = [];
   for (const utxo of await fetchAddressUTxOs(listingAddress(txBuilder, script))) {
     const listing = readListingDatum(utxo);
-    if (!listing) continue;
+    if (!listing || listing.price <= 0n) continue;
     const unit = payslipPolicy + listing.payslipName;
     if (quantityOf(utxo, unit) < 1n) continue;
     found.push({ utxo, listing, unit });
