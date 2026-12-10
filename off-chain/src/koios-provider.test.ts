@@ -52,4 +52,35 @@ describe("KoiosProvider", () => {
     });
     expect(requests.map((r) => r.path)).toEqual(["/tip"]);
   });
+
+  // The body Koios answers, with status 400, when its node cannot be reached.
+  const unreachable = { contents: { contents: "Network.Socket.connect: <socket: 14>: does not exist", tag: "TxCmdTxSubmitConnectionError" }, tag: "TxSubmitFail" };
+  const refused = { contents: { contents: { contents: { error: ["MissingVKeyWitnessesUTXOW"], kind: "ShelleyTxValidationError" } } }, tag: "TxSubmitFail" };
+
+  it("submitTx sends the same bytes again while Koios cannot reach its node", async () => {
+    let answers = 0;
+    const { url, requests } = await koios(() =>
+      ++answers < 3 ? { status: 400, body: unreachable } : { status: 202, body: "ab".repeat(32) },
+    );
+    const provider = new KoiosProvider(url);
+    provider.submitRetryDelayMs = 0;
+    await expect(provider.submitTx("84a0")).resolves.toBe("ab".repeat(32));
+    expect(requests.map((r) => r.path)).toEqual(["/submittx", "/submittx", "/submittx"]);
+  });
+
+  it("submitTx reports an unknown outcome when Koios never reaches its node", async () => {
+    const { url, requests } = await koios(() => ({ status: 400, body: unreachable }));
+    const provider = new KoiosProvider(url);
+    provider.submitRetryDelayMs = 0;
+    await expect(provider.submitTx("84a0")).rejects.toMatchObject({ kind: "unavailable", retryable: true });
+    expect(requests).toHaveLength(4);
+  });
+
+  it("submitTx fails at once when the ledger refuses the transaction", async () => {
+    const { url, requests } = await koios(() => ({ status: 400, body: refused }));
+    const provider = new KoiosProvider(url);
+    provider.submitRetryDelayMs = 0;
+    await expect(provider.submitTx("84a0")).rejects.toThrow(/MissingVKeyWitnessesUTXOW/);
+    expect(requests).toHaveLength(1);
+  });
 });
