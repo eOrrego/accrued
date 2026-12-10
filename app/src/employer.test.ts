@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SettingsState } from "accrued-off-chain";
+import { MAX_EMPLOYEES_PER_PAYMENT, type SettingsState } from "accrued-off-chain";
 import { parseAda, payBlocked, readEmployees, readPayrollParams } from "./employer";
 
 const ALICE = "addr_test1qzylz8ssm92j78n7vapnq60e4ygw0fpyut3xnk4upphdglzk7cyk75hglksgldqr2pwvhg2s082lwscze7vgzg3rrresu0mxzr";
@@ -42,6 +42,14 @@ describe("readEmployees", () => {
     expect(() => readEmployees([{ address: "", ada: "" }], 1_000_000_000n, "preprod")).toThrow(
       "the period cannot be paid because the employee list is empty",
     );
+  });
+
+  it("rejects more employees than one payment pays", () => {
+    const rows = Array.from({ length: MAX_EMPLOYEES_PER_PAYMENT + 1 }, () => ({ address: ALICE, ada: "1" }));
+    expect(() => readEmployees(rows, 1_000_000_000n, "preprod")).toThrow(
+      `field "employees" of the period must have at most ${MAX_EMPLOYEES_PER_PAYMENT} entries`,
+    );
+    expect(readEmployees(rows.slice(1), 1_000_000_000n, "preprod")).toHaveLength(MAX_EMPLOYEES_PER_PAYMENT);
   });
 
   it("rejects an address of another network", () => {

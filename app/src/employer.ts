@@ -1,4 +1,9 @@
-import type { Employee, PayrollParams, SettingsState } from "accrued-off-chain";
+import {
+  type Employee,
+  MAX_EMPLOYEES_PER_PAYMENT,
+  type PayrollParams,
+  type SettingsState,
+} from "accrued-off-chain";
 
 /** A row of the period form, as the employer typed it. */
 export type EmployeeRow = { address: string; ada: string };
@@ -39,7 +44,9 @@ export const adaText = (lovelace: bigint): string => {
  * readEmployees reads the rows of the period form as the employees to pay,
  * skipping blank rows. Each address has to belong to `network`, and each
  * amount has to be greater than zero and at most the payroll's
- * `maxPerPayslip`. Errors name the row by its position in the form.
+ * `maxPerPayslip`. The list holds at most `MAX_EMPLOYEES_PER_PAYMENT`
+ * employees, the most one transaction pays. Errors name the row by its
+ * position in the form.
  */
 export const readEmployees = (
   rows: EmployeeRow[],
@@ -67,6 +74,9 @@ export const readEmployees = (
   });
   if (employees.length === 0) {
     throw new Error("the period cannot be paid because the employee list is empty");
+  }
+  if (employees.length > MAX_EMPLOYEES_PER_PAYMENT) {
+    throw new Error(`field "employees" of the period must have at most ${MAX_EMPLOYEES_PER_PAYMENT} entries`);
   }
   return employees;
 };

@@ -40,6 +40,13 @@ import { isPayableInstance, readVestingDatum } from "./vesting-datum.js";
 export const DEFAULT_START_DELAY_MS = 60_000;
 /** How long a period takes to accrue in full, unless given. */
 export const DEFAULT_PERIOD_MS = 120_000;
+/**
+ * The most employees one payment of a period pays. On a devnet, one
+ * transaction fits 28 before its scripts exceed the memory a transaction may
+ * use, as limits.integration.test.ts measures. The limit leaves room for a
+ * larger transaction context, such as a wallet that spends more inputs.
+ */
+export const MAX_EMPLOYEES_PER_PAYMENT = 24;
 
 /** An instance of a payment that the employer can recover, with its datum. */
 export type Recoverable = { instance: UTxO; datum: VestingDatum };
