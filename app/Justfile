@@ -1,5 +1,6 @@
-# App component (Vite + React) — the employee's view of accrued: payslips,
-# the salary accruing second by second, and the claim with the payslip.
+# App component (Vite + React) — the web app of accrued: the employee's
+# payslips with the salary accruing second by second, and the employer's
+# payrolls with the payment of a period and the recovery.
 # Part of accrued
 #
 # The app imports the off-chain library ("accrued-off-chain", file:../off-chain)

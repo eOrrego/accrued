@@ -3,25 +3,11 @@ import { Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } 
 import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { encodePayrollId } from "./payrolls";
+import { explorer, formatTime, useNow } from "./shared";
 
 type Props = { wallet: Wallet; provider: PayrollProvider; payrolls: SettingsDeployment[] };
 
 type Row = { payroll: Payroll; payrollId: string; slip: Payslip };
-
-const explorer = NETWORK === "mainnet" ? "https://cardanoscan.io" : `https://${NETWORK}.cardanoscan.io`;
-
-const formatTime = (ms: number) =>
-  new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
-
-/** useNow returns the local clock, updated every second. */
-const useNow = () => {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-};
 
 /**
  * EmployeeView lists the payslips that the connected wallet holds in every

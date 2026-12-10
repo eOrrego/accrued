@@ -194,3 +194,78 @@ dd {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+h3 {
+  font-size: 16px;
+  margin: 24px 0 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+
+.tabs button {
+  background: none;
+  color: var(--muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.copy {
+  display: flex;
+  gap: 8px;
+}
+
+.employee {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.employee .amount {
+  width: 110px;
+  flex: none;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.recover {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 14px;
+}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { deserializeAddress } from "@meshsdk/core";
 import type { SettingsDeployment } from "accrued-off-chain";
 import deployed from "../../off-chain/settings.json";
 import {
@@ -11,10 +12,14 @@ import {
   walletOnNetwork,
 } from "./chain";
 import { EmployeeView } from "./EmployeeView";
+import { EmployerView } from "./EmployerView";
+import { Home } from "./Home";
 import { decodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
 
+const demo = deployed as SettingsDeployment;
+
 /** openPayrolls reads `?payroll=` into the known payrolls and lists them. */
-const openPayrolls = (): { payrolls: SettingsDeployment[]; error: string | null } => {
+const openPayrolls = (): { payrolls: SettingsDeployment[]; linked: boolean; error: string | null } => {
   const id = new URLSearchParams(window.location.search).get("payroll");
   let error: string | null = null;
   if (id !== null) {
@@ -24,13 +29,18 @@ const openPayrolls = (): { payrolls: SettingsDeployment[]; error: string | null 
       error = (cause as Error).message;
     }
   }
-  return { payrolls: knownPayrolls(window.localStorage, deployed as SettingsDeployment), error };
+  return { payrolls: knownPayrolls(window.localStorage, demo), linked: id !== null, error };
 };
+
+type Tab = "payslips" | "payrolls";
 
 export const App = () => {
   const provider = useMemo(createProvider, []);
-  const { payrolls, error: linkError } = useMemo(openPayrolls, []);
+  const opened = useMemo(openPayrolls, []);
   const wallets = useMemo(installedWallets, []);
+  const [payrolls, setPayrolls] = useState(opened.payrolls);
+  const [tab, setTab] = useState<Tab>(opened.linked ? "payslips" : "payrolls");
+  const [openPayroll, setOpenPayroll] = useState<SettingsDeployment | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -53,6 +63,14 @@ export const App = () => {
     }
   };
 
+  const created = (deployment: SettingsDeployment) => {
+    rememberPayroll(window.localStorage, deployment);
+    setPayrolls(knownPayrolls(window.localStorage, demo));
+    setOpenPayroll(deployment);
+  };
+
+  const walletKeyHash = address === null ? "" : (deserializeAddress(address).pubKeyHash ?? "");
+
   return (
     <main>
       <header className="top">
@@ -63,7 +81,7 @@ export const App = () => {
         <span className="network">{NETWORK}</span>
       </header>
 
-      {linkError && <p className="error">{linkError}</p>}
+      {opened.error && <p className="error">{opened.error}</p>}
 
       {wallet === null ? (
         <section className="connect">
@@ -88,7 +106,41 @@ export const App = () => {
 
       {error && <p className="error">{error}</p>}
 
-      {wallet && ready && <EmployeeView wallet={wallet} provider={provider} payrolls={payrolls} />}
+      {wallet && ready && address && (
+        <>
+          <nav className="tabs">
+            <button className={tab === "payslips" ? "active" : ""} onClick={() => setTab("payslips")}>
+              Your payslips
+            </button>
+            <button className={tab === "payrolls" ? "active" : ""} onClick={() => setTab("payrolls")}>
+              Your payrolls
+            </button>
+          </nav>
+          {tab === "payslips" && <EmployeeView wallet={wallet} provider={provider} payrolls={payrolls} />}
+          {tab === "payrolls" &&
+            (openPayroll === null ? (
+              <Home
+                wallet={wallet}
+                provider={provider}
+                payrolls={payrolls}
+                demo={demo}
+                walletKeyHash={walletKeyHash}
+                onOpen={setOpenPayroll}
+                onCreated={created}
+              />
+            ) : (
+              <EmployerView
+                key={openPayroll.seedUtxo.txHash}
+                wallet={wallet}
+                provider={provider}
+                deployment={openPayroll}
+                walletAddress={address}
+                walletKeyHash={walletKeyHash}
+                onBack={() => setOpenPayroll(null)}
+              />
+            ))}
+        </>
+      )}
     </main>
   );
 };

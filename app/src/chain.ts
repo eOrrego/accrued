@@ -106,20 +106,40 @@ export const walletSynced = async (
 };
 
 /**
+ * withLedgerReason turns a submission the ledger refused into an error that
+ * carries the provider's answer, which names the ledger rule that failed. Mesh
+ * keeps that answer as the cause of its own error. Other errors pass through.
+ */
+const withLedgerReason = (error: unknown): unknown => {
+  const { code, cause } = error as { code?: string; cause?: unknown };
+  if (code !== "REJECTED" || cause === undefined) return error;
+  const answer = cause instanceof Error ? cause.message : String(cause);
+  return new Error(`the ledger refused the transaction: ${answer}`);
+};
+
+/**
  * submitWithWallet signs `built` with the wallet, which chooses its own keys,
  * submits it through the provider, and waits until the chain and the wallet
- * both show it. `onStep` receives the step in progress for the view.
+ * both show it. `onStep` receives the step in progress for the view, and
+ * `onSubmitted` the transaction hash as soon as the provider accepts it, so
+ * the view can keep track of it even if the wait fails.
  */
 export const submitWithWallet = async (
   built: BuiltTx,
   wallet: Wallet,
   provider: PayrollProvider,
   onStep: (step: string) => void,
+  onSubmitted?: (txHash: string) => void,
 ): Promise<string> => {
   onStep(`Sign in ${wallet.name}`);
   await built.sign();
   onStep("Submitting");
-  await built.submit({ submitter: provider });
+  try {
+    await built.submit({ submitter: provider });
+  } catch (error) {
+    throw withLedgerReason(error);
+  }
+  onSubmitted?.(built.txHash);
   onStep("Waiting for confirmation");
   await waitForTx(provider, built.txHash, await walletAddress(wallet, provider));
   onStep(`Waiting for ${wallet.name} to sync`);

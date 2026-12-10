@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SettingsDeployment } from "accrued-off-chain";
-import { decodePayrollId, encodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
+import { decodePayrollId, encodePayrollId, knownPayrolls, rememberPayroll, tagPayrolls } from "./payrolls";
 
 const payroll: SettingsDeployment = {
   seedUtxo: { txHash: "ab".repeat(32), outputIndex: 12 },
@@ -54,5 +54,19 @@ describe("known payrolls", () => {
     const storage = memoryStorage();
     storage.setItem("accrued.payrolls", "{not json");
     expect(knownPayrolls(storage, payroll)).toEqual([payroll]);
+  });
+});
+
+describe("tagged payrolls", () => {
+  const mine: SettingsDeployment = { ...payroll, authKeyHash: "ef".repeat(28), seedUtxo: { ...payroll.seedUtxo, outputIndex: 3 } };
+
+  it("lists the wallet's payrolls first and the demo payroll last", () => {
+    const tagged = tagPayrolls([payroll, other, mine], payroll, mine.authKeyHash);
+    expect(tagged.map(({ tag }) => tag)).toEqual(["Yours", "Shared with you", "Demo"]);
+    expect(tagged.map(({ deployment }) => deployment)).toEqual([mine, other, payroll]);
+  });
+
+  it("tags the demo payroll as the demo even when the wallet owns it", () => {
+    expect(tagPayrolls([payroll], payroll, payroll.authKeyHash)).toEqual([{ deployment: payroll, tag: "Demo" }]);
   });
 });
