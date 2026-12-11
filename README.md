@@ -95,7 +95,7 @@ just -f app/Justfile dev    # http://localhost:5180
 
 | Judging criterion | In this repository |
 |---|---|
-| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 87 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
+| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 104 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
 | Innovation and real-world use | A salary is a token that can be claimed or sold: [How it works](#how-it-works), the [pitch](pitch.pdf), and the three ContractsLibrary explorations the [Roadmap](#roadmap) answers. |
 | Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued-demo.netlify.app) runs them. |
 | Security | A review against 33 eUTxO vulnerability classes, seven invariants with their tests, a threat model and the known limits: [Security](#security). |

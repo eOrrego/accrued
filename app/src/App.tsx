@@ -18,6 +18,7 @@ import { InvestorView } from "./InvestorView";
 import { Landing } from "./Landing";
 import { decodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
 import { REPOSITORY, shortAddress } from "./shared";
+import { TxTracker } from "./TxTracker";
 
 const demo = deployed as SettingsDeployment;
 
@@ -164,6 +165,7 @@ export const App = () => {
             ))}
         </>
       )}
+      <TxTracker />
     </main>
   );
 };

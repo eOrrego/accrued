@@ -7,6 +7,7 @@ import {
 } from "@meshsdk/core";
 import { KoiosProvider, type PayrollProvider, waitForTx, withRetry } from "accrued-off-chain";
 import { steadyReads } from "./answered";
+import { publishTx } from "./txProgress";
 
 declare const __NETWORK__: "preview" | "preprod" | "mainnet";
 declare const __PROVIDER_PATH__: string;
@@ -128,7 +129,10 @@ const withLedgerReason = (error: unknown): unknown => {
  * for up to three minutes, until the wallet does too. It returns once the
  * chain confirms it even if the wallet is still behind. `onStep` receives the step in progress for the view, and
  * `onSubmitted` the transaction hash as soon as the provider accepts it, so
- * the view can keep track of it even if the wait fails.
+ * the view can keep track of it even if the wait fails. `onConfirmed` receives
+ * the hash when the chain shows the transaction, before the wait for the
+ * wallet. Every stage is also published for the transaction tracker, which a
+ * failure clears.
  */
 export const submitWithWallet = async (
   built: BuiltTx,
@@ -136,21 +140,35 @@ export const submitWithWallet = async (
   provider: PayrollProvider,
   onStep: (step: string) => void,
   onSubmitted?: (txHash: string) => void,
+  onConfirmed?: (txHash: string) => void,
 ): Promise<string> => {
-  onStep(`Sign in ${wallet.name}`);
-  await built.sign();
-  onStep("Submitting");
+  const unsent = { walletName: wallet.name, txHash: null, sentAt: null, endedAt: null };
   try {
-    await built.submit({ submitter: provider });
+    onStep(`Sign in ${wallet.name}`);
+    publishTx({ ...unsent, stage: "sign" });
+    await built.sign();
+    onStep("Submitting");
+    publishTx({ ...unsent, stage: "send" });
+    try {
+      await built.submit({ submitter: provider });
+    } catch (error) {
+      throw withLedgerReason(error);
+    }
+    const sent = { ...unsent, txHash: built.txHash, sentAt: Date.now() };
+    onSubmitted?.(built.txHash);
+    onStep("Waiting for confirmation");
+    publishTx({ ...sent, stage: "block" });
+    await waitForTx(provider, built.txHash, await walletAddress(wallet, provider));
+    onConfirmed?.(built.txHash);
+    onStep(`Waiting for ${wallet.name} to sync`);
+    publishTx({ ...sent, stage: "wallet" });
+    await walletSynced(wallet, provider, built.txHash);
+    publishTx({ ...sent, stage: "done", endedAt: Date.now() });
+    return built.txHash;
   } catch (error) {
-    throw withLedgerReason(error);
+    publishTx(null);
+    throw error;
   }
-  onSubmitted?.(built.txHash);
-  onStep("Waiting for confirmation");
-  await waitForTx(provider, built.txHash, await walletAddress(wallet, provider));
-  onStep(`Waiting for ${wallet.name} to sync`);
-  await walletSynced(wallet, provider, built.txHash);
-  return built.txHash;
 };
 
 /**

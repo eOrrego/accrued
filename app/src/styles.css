@@ -863,7 +863,137 @@ select:focus-visible {
   gap: 8px;
 }
 
+/* Transaction tracker */
+
+main:has(.tx-tracker) {
+  padding-bottom: 200px;
+}
+
+.tx-tracker {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 10;
+  width: min(640px, calc(100vw - 32px));
+  padding: 18px 22px 12px;
+  background: var(--slip);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--green);
+  border-radius: 14px;
+  box-shadow: 0 30px 60px -30px color-mix(in srgb, var(--wheel) 80%, transparent);
+  transform: translateX(-50%);
+  animation: tx-in 0.25s ease-out;
+}
+
+@keyframes tx-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+.tx-steps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.tx-steps li {
+  position: relative;
+  flex: 1;
+  padding: 20px 12px 0 0;
+  color: var(--muted);
+}
+
+.tx-steps li:last-child {
+  flex: 0 1 auto;
+  padding-right: 0;
+}
+
+.tx-steps li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--rule);
+  border-radius: 50%;
+  background: var(--slip);
+}
+
+/* The line that joins a milestone to the next one. */
+.tx-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 18px;
+  right: 6px;
+  height: 2px;
+  background: var(--rule);
+}
+
+.tx-steps .tx-step-done {
+  color: var(--ink);
+}
+
+.tx-steps .tx-step-done::before {
+  border-color: var(--green);
+  background: var(--green);
+}
+
+.tx-steps li.tx-step-done::after {
+  background: var(--green);
+}
+
+.tx-steps .tx-step-current {
+  color: var(--green);
+}
+
+.tx-steps .tx-step-current::before {
+  border-color: var(--green);
+  animation: pulse 2s ease-out infinite;
+}
+
+.tx-message {
+  margin: 14px 0 0;
+  text-wrap: balance;
+}
+
+.tx-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.tx-clock {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tx-meta button {
+  margin-left: auto;
+  margin-right: -8px;
+}
+
 @media (max-width: 760px) {
+  .tx-tracker {
+    bottom: 12px;
+    padding: 16px 16px 10px;
+  }
+
+  .tx-steps {
+    font-size: 0.78rem;
+  }
+
   .top-links {
     display: none;
   }
@@ -932,7 +1062,9 @@ select:focus-visible {
     scroll-behavior: auto;
   }
 
-  .status-live::before {
+  .status-live::before,
+  .tx-tracker,
+  .tx-steps .tx-step-current::before {
     animation: none;
   }
 

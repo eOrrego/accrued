@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VestingDatum } from "@contracts-library/meshjs";
-import { accruedLovelace, claimableAt, earnedAt, periodPosition, scheduleOf } from "./accrued";
+import { accruedLovelace, claimableAt, earnedAt, missesOther, periodPosition, scheduleOf } from "./accrued";
 
 const credential = { kind: "script", hash: "00".repeat(28) } as const;
 
@@ -85,5 +85,24 @@ describe("periodPosition", () => {
 
   it("says when the period ended", () => {
     expect(periodPosition(schedule, 1_120_000)).toBe("Period ended");
+  });
+});
+
+describe("missesOther", () => {
+  it("accepts a read that has every payslip on screen", () => {
+    expect(missesOther(["a", "b"], ["b", "a", "c"], "a")).toBe(false);
+  });
+
+  it("accepts a read that lacks only the payslip that was claimed", () => {
+    expect(missesOther(["a", "b"], ["b"], "a")).toBe(false);
+  });
+
+  it("rejects a read that lacks another payslip", () => {
+    expect(missesOther(["a", "b"], ["a"], "a")).toBe(true);
+    expect(missesOther(["a", "b"], [], "a")).toBe(true);
+  });
+
+  it("accepts any read when no payslip is on screen", () => {
+    expect(missesOther([], [], "a")).toBe(false);
   });
 });

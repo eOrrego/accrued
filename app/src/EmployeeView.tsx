@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Market, Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
-import { accruedLovelace, claimableAt, formatAda, lovelaceOf, scheduleOf } from "./accrued";
+import { accruedLovelace, claimableAt, formatAda, lovelaceOf, missesOther, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { latestDeadline, LISTING_OPTIONS, readListing } from "./market";
 import { Meter } from "./Meter";
@@ -45,19 +45,41 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
     [payrolls, provider, wallet],
   );
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const found = await Promise.all(
-        instances.map(async ({ payroll, payrollId }) =>
-          (await withReadRetry(() => payroll.payslips())).map((slip) => ({ payroll, payrollId, slip })),
-        ),
-      );
-      setRows(found.flat().sort((a, b) => a.slip.datum.startTime - b.slip.datum.startTime));
-    } catch (cause) {
-      setError(`the payslips cannot be read because ${(cause as Error).message}`);
-    }
-  }, [instances]);
+  const latestLoad = useRef(0);
+
+  /**
+   * load reads the payslips of the wallet and shows them. Only the read that
+   * started last is shown. With `claimed`, the unit of a payslip whose claim
+   * the chain just confirmed, the read is quiet: it reports no error, and it
+   * is shown only if it has every other payslip on screen, since the wallet
+   * can still be behind the chain.
+   */
+  const load = useCallback(
+    async (claimed?: string) => {
+      const quiet = claimed !== undefined;
+      const read = ++latestLoad.current;
+      if (!quiet) setError(null);
+      try {
+        const found = await Promise.all(
+          instances.map(async ({ payroll, payrollId }) =>
+            (await withReadRetry(() => payroll.payslips())).map((slip) => ({ payroll, payrollId, slip })),
+          ),
+        );
+        if (read !== latestLoad.current) return;
+        const next = found.flat().sort((a, b) => a.slip.datum.startTime - b.slip.datum.startTime);
+        const units = next.map(({ slip }) => slip.unit);
+        setRows((shown) =>
+          claimed !== undefined && missesOther((shown ?? []).map(({ slip }) => slip.unit), units, claimed)
+            ? shown
+            : next,
+        );
+      } catch (cause) {
+        if (quiet || read !== latestLoad.current) return;
+        setError(`the payslips cannot be read because ${(cause as Error).message}`);
+      }
+    },
+    [instances],
+  );
 
   useEffect(() => {
     void load();
@@ -69,8 +91,16 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
     setBusy({ unit: slip.unit, step: "Building the claim" });
     try {
       const built = await payroll.claim(slip);
-      const txHash = await submitWithWallet(built, wallet, provider, (step) =>
-        setBusy({ unit: slip.unit, step }),
+      const txHash = await submitWithWallet(
+        built,
+        wallet,
+        provider,
+        (step) => setBusy({ unit: slip.unit, step }),
+        undefined,
+        (confirmed) => {
+          setLastClaim(confirmed);
+          void load(slip.unit);
+        },
       );
       setLastClaim(txHash);
       await load();

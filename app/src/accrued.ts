@@ -81,3 +81,13 @@ export const formatAda = (lovelace: bigint): string => {
   const fraction = (lovelace % 1_000_000n).toString().padStart(6, "0");
   return `${whole}.${fraction}`;
 };
+
+/**
+ * missesOther tells whether the payslip units `read` lack one of the units
+ * `shown` other than `except`. A read taken while the wallet is behind the
+ * chain is expected to lack only the payslip that was just claimed in full.
+ */
+export const missesOther = (shown: string[], read: string[], except: string): boolean => {
+  const found = new Set(read);
+  return shown.some((unit) => unit !== except && !found.has(unit));
+};
