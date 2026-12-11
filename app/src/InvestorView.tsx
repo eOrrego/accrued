@@ -10,6 +10,7 @@ import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { buyBlocked, buyCost } from "./market";
 import { explorer, formatTime, useNow } from "./shared";
+import { Slip } from "./Slip";
 
 type Props = {
   wallet: Wallet;
@@ -110,7 +111,15 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
           </a>
         </p>
       )}
-      {offers?.length === 0 && <p className="muted">No payslip is listed for sale right now.</p>}
+      {offers?.length === 0 && (
+        <div className="empty">
+          <h3>No payslip is for sale right now</h3>
+          <p>
+            A holder lists one from Your payslips with Sell the remainder, and it shows up here for
+            every wallet.
+          </p>
+        </div>
+      )}
       <div className="cards">
         {offers?.map((offer) => {
           const { open, market } = offer;
@@ -123,47 +132,57 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
           const blocked = own ? null : buyBlocked(open, now, market.protocol);
           const working = busy?.key === key;
           return (
-            <article className="card" key={key}>
-              <header>
-                <span className="label">{own ? "Your listing" : "Payslip for sale"}</span>
-                <code title={open.unit}>{open.unit.slice(56, 72)}…</code>
-              </header>
-              <p className="accrued">
-                {formatAda(listing.price)} <span>ADA</span>
+            <Slip
+              key={key}
+              title={
+                <>
+                  Payslip <code title={open.unit}>{open.unit.slice(56, 68)}</code>
+                </>
+              }
+              status={{ text: own ? "Your listing" : "For sale", tone: "idle" }}
+              stub={
+                <>
+                  <dl>
+                    <dt>Left in the payslip</dt>
+                    <dd>{formatAda(left)} ADA</dd>
+                    <dt>Accrued so far</dt>
+                    <dd>{formatAda(accrued)} ADA</dd>
+                    <dt>Period ends</dt>
+                    <dd>{instance === null ? "unknown" : formatTime(instance.datum.endTime)}</dd>
+                    <dt>Market fee</dt>
+                    <dd>{formatAda(cost.fee)} ADA</dd>
+                    {cost.toTreasury > cost.fee && (
+                      <>
+                        <dt>Sent to the treasury</dt>
+                        <dd>{formatAda(cost.toTreasury)} ADA, the lowest an output holds</dd>
+                      </>
+                    )}
+                    <dt>Seller gets</dt>
+                    <dd>{formatAda(cost.sellerGets)} ADA</dd>
+                    <dt>You pay</dt>
+                    <dd>{formatAda(cost.total)} ADA plus the network fee</dd>
+                    <dt>Open until</dt>
+                    <dd>{formatTime(listing.deadline)}</dd>
+                  </dl>
+                  {blocked && <p className="muted">{blocked}</p>}
+                  {own ? (
+                    <button onClick={() => void run(offer, "withdraw")} disabled={busy !== null}>
+                      {working ? busy.step : "Withdraw listing"}
+                    </button>
+                  ) : (
+                    <button onClick={() => void run(offer, "buy")} disabled={busy !== null || blocked !== null}>
+                      {working ? busy.step : `Buy for ${formatAda(cost.total)} ADA`}
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <p className="figure-label">Price</p>
+              <p className="figure figure-fixed">
+                {formatAda(listing.price)}
+                <span className="figure-unit">ADA</span>
               </p>
-              <dl>
-                <dt>Left in the payslip</dt>
-                <dd>{formatAda(left)} ADA</dd>
-                <dt>Accrued so far</dt>
-                <dd>{formatAda(accrued)} ADA</dd>
-                <dt>Period ends</dt>
-                <dd>{instance === null ? "unknown" : formatTime(instance.datum.endTime)}</dd>
-                <dt>Market fee</dt>
-                <dd>{formatAda(cost.fee)} ADA</dd>
-                {cost.toTreasury > cost.fee && (
-                  <>
-                    <dt>Sent to the treasury</dt>
-                    <dd>{formatAda(cost.toTreasury)} ADA, the lowest an output holds</dd>
-                  </>
-                )}
-                <dt>Seller gets</dt>
-                <dd>{formatAda(cost.sellerGets)} ADA</dd>
-                <dt>You pay</dt>
-                <dd>{formatAda(cost.total)} ADA plus the network fee</dd>
-                <dt>Open until</dt>
-                <dd>{formatTime(listing.deadline)}</dd>
-              </dl>
-              {blocked && <p className="muted">{blocked}</p>}
-              {own ? (
-                <button onClick={() => void run(offer, "withdraw")} disabled={busy !== null}>
-                  {working ? busy.step : "Withdraw listing"}
-                </button>
-              ) : (
-                <button onClick={() => void run(offer, "buy")} disabled={busy !== null || blocked !== null}>
-                  {working ? busy.step : `Buy for ${formatAda(cost.total)} ADA`}
-                </button>
-              )}
-            </article>
+            </Slip>
           );
         })}
       </div>

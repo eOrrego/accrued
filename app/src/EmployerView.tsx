@@ -22,6 +22,8 @@ type Props = {
   walletAddress: string;
   walletKeyHash: string;
   onBack: () => void;
+  /** Takes the employer to its payslips after it paid its own address. */
+  onPaid: () => void;
 };
 
 type Status = { state: SettingsState; registered: boolean | null };
@@ -50,6 +52,7 @@ export const EmployerView = ({
   walletAddress,
   walletKeyHash,
   onBack,
+  onPaid,
 }: Props) => {
   const now = useNow();
   const payrollId = encodePayrollId(deployment);
@@ -65,7 +68,7 @@ export const EmployerView = ({
   const [periodMs, setPeriodMs] = useState<number>(PERIOD_OPTIONS[0].ms);
   const [busy, setBusy] = useState<{ key: string; step: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ label: string; txHash: string } | null>(null);
+  const [done, setDone] = useState<{ label: string; txHash: string; own?: boolean } | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -129,7 +132,11 @@ export const EmployerView = ({
             })),
           }),
       );
-      setDone({ label: "Paid", txHash });
+      setDone({
+        label: "Paid",
+        txHash,
+        own: employees.some((employee) => employee.address === walletAddress),
+      });
       setRows([BLANK_ROW]);
       await load();
     } catch (cause) {
@@ -179,6 +186,11 @@ export const EmployerView = ({
           <a href={`${explorer}/transaction/${done.txHash}`} target="_blank" rel="noreferrer">
             See the transaction
           </a>
+          {done.own && (
+            <button className="link" onClick={onPaid}>
+              Watch it accrue in Your payslips
+            </button>
+          )}
         </p>
       )}
 
@@ -222,6 +234,10 @@ export const EmployerView = ({
       </article>
 
       <h3>Pay a period</h3>
+      <p className="muted intro">
+        Each address gets a payslip, and its salary accrues over the period you choose. Add your own
+        address to watch one accrue in Your payslips.
+      </p>
       <article className="card">
         {rows.map((row, i) => (
           <div className="employee" key={i}>

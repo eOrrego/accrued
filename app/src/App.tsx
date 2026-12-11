@@ -15,12 +15,14 @@ import { EmployeeView } from "./EmployeeView";
 import { EmployerView } from "./EmployerView";
 import { Home } from "./Home";
 import { InvestorView } from "./InvestorView";
+import { Landing } from "./Landing";
 import { decodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
+import { REPOSITORY, shortAddress } from "./shared";
 
 const demo = deployed as SettingsDeployment;
 
 /** openPayrolls reads `?payroll=` into the known payrolls and lists them. */
-const openPayrolls = (): { payrolls: SettingsDeployment[]; linked: boolean; error: string | null } => {
+const openPayrolls = (): { payrolls: SettingsDeployment[]; error: string | null } => {
   const id = new URLSearchParams(window.location.search).get("payroll");
   let error: string | null = null;
   if (id !== null) {
@@ -30,21 +32,26 @@ const openPayrolls = (): { payrolls: SettingsDeployment[]; linked: boolean; erro
       error = (cause as Error).message;
     }
   }
-  return { payrolls: knownPayrolls(window.localStorage, demo), linked: id !== null, error };
+  return { payrolls: knownPayrolls(window.localStorage, demo), error };
 };
 
-type Tab = "payslips" | "payrolls" | "market";
+const TABS = [
+  { id: "payslips", label: "Your payslips" },
+  { id: "payrolls", label: "Your payrolls" },
+  { id: "market", label: "Market" },
+] as const;
+
+type Tab = (typeof TABS)[number]["id"];
 
 export const App = () => {
   const provider = useMemo(createProvider, []);
   const opened = useMemo(openPayrolls, []);
   const wallets = useMemo(installedWallets, []);
   const [payrolls, setPayrolls] = useState(opened.payrolls);
-  const [tab, setTab] = useState<Tab>(opened.linked ? "payslips" : "payrolls");
+  const [tab, setTab] = useState<Tab>("payslips");
   const [openPayroll, setOpenPayroll] = useState<SettingsDeployment | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [address, setAddress] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
@@ -53,10 +60,10 @@ export const App = () => {
     setConnecting(true);
     try {
       const connected = await connectWallet(key);
-      setWallet(connected);
-      setAddress(await walletAddress(connected, provider));
+      const connectedAddress = await walletAddress(connected, provider);
       await walletOnNetwork(connected, provider);
-      setReady(true);
+      setAddress(connectedAddress);
+      setWallet(connected);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -75,52 +82,60 @@ export const App = () => {
   return (
     <main>
       <header className="top">
-        <div>
-          <h1>accrued</h1>
-          <p className="muted">Your salary accrues every second. Claim it whenever you want.</p>
-        </div>
+        <a className="brand" href={window.location.pathname}>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="8" />
+            <circle cx="16" cy="16" r="8" />
+            <path d="M16 8A8 8 0 1 1 8 16" />
+          </svg>
+          accrued
+        </a>
         <span className="network">{NETWORK}</span>
+        <nav className="top-links">
+          {wallet === null && <a href="#how">How it works</a>}
+          <a href={REPOSITORY} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </nav>
+        {wallet !== null && address !== null && (
+          <button
+            className="wallet-chip"
+            title={`${address}. Click to copy it.`}
+            onClick={() => void navigator.clipboard.writeText(address)}
+          >
+            {wallet.name}
+            <code>{shortAddress(address)}</code>
+          </button>
+        )}
       </header>
 
       {opened.error && <p className="error">{opened.error}</p>}
 
-      {wallet === null ? (
-        <section className="connect">
-          {wallets.length === 0 ? (
-            <p className="muted">
-              Install a Cardano wallet such as Lace, select {NETWORK} in its network settings and
-              reload this page.
-            </p>
-          ) : (
-            wallets.map(({ key, name }) => (
-              <button key={key} onClick={() => void connect(key)} disabled={connecting}>
-                Connect {name}
-              </button>
-            ))
-          )}
-        </section>
+      {wallet === null || address === null ? (
+        <Landing
+          provider={provider}
+          wallets={wallets}
+          connecting={connecting}
+          error={error}
+          onConnect={(key) => void connect(key)}
+        />
       ) : (
-        <p className="muted wallet">
-          {wallet.name} · <code>{address ?? "…"}</code>
-        </p>
-      )}
-
-      {error && <p className="error">{error}</p>}
-
-      {wallet && ready && address && (
         <>
           <nav className="tabs">
-            <button className={tab === "payslips" ? "active" : ""} onClick={() => setTab("payslips")}>
-              Your payslips
-            </button>
-            <button className={tab === "payrolls" ? "active" : ""} onClick={() => setTab("payrolls")}>
-              Your payrolls
-            </button>
-            <button className={tab === "market" ? "active" : ""} onClick={() => setTab("market")}>
-              Market
-            </button>
+            {TABS.map(({ id, label }) => (
+              <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
           </nav>
-          {tab === "payslips" && <EmployeeView wallet={wallet} provider={provider} payrolls={payrolls} />}
+          {tab === "payslips" && (
+            <EmployeeView
+              wallet={wallet}
+              provider={provider}
+              payrolls={payrolls}
+              onStart={() => setTab("payrolls")}
+            />
+          )}
           {tab === "market" && (
             <InvestorView wallet={wallet} provider={provider} payrolls={payrolls} walletAddress={address} />
           )}
@@ -144,6 +159,7 @@ export const App = () => {
                 walletAddress={address}
                 walletKeyHash={walletKeyHash}
                 onBack={() => setOpenPayroll(null)}
+                onPaid={() => setTab("payslips")}
               />
             ))}
         </>

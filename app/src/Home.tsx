@@ -2,7 +2,7 @@ import { useState } from "react";
 import { launchPayroll, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
 import { NETWORK, submitWithWallet, type Wallet } from "./chain";
 import { APPLY_DELAY_MS, readPayrollParams } from "./employer";
-import { encodePayrollId, tagPayrolls } from "./payrolls";
+import { encodePayrollId, type PayrollTag, tagPayrolls } from "./payrolls";
 
 type Props = {
   wallet: Wallet;
@@ -12,6 +12,12 @@ type Props = {
   walletKeyHash: string;
   onOpen: (deployment: SettingsDeployment) => void;
   onCreated: (deployment: SettingsDeployment) => void;
+};
+
+const TAG_NOTES: Record<PayrollTag, string> = {
+  Yours: "This wallet is its employer.",
+  "Shared with you": "Opened from a payroll link.",
+  Demo: "The payroll this project deployed. Only its employer pays from it.",
 };
 
 /**
@@ -56,11 +62,15 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
   return (
     <section>
       <h2>Create your payroll</h2>
+      <p className="muted intro">
+        A payroll holds the rules of your payments. Once it exists, you pay a period to one or more
+        addresses, yours included.
+      </p>
       <article className="card">
         <p className="muted">
           This wallet becomes the employer: only it can pay periods, change the payroll and recover
-          what employees leave unclaimed. Creating it costs a refundable deposit of 2 ADA plus the
-          fee.
+          what employees leave unclaimed. Creating it costs a deposit of 2 ADA, which is not
+          refunded, plus the network fee.
         </p>
         <label className="field">
           <span className="label">Maximum salary per payslip, in ADA</span>
@@ -95,6 +105,7 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
                 <span className="label">{tag}</span>
                 <code title={id}>{deployment.seedUtxo.txHash.slice(0, 16)}…</code>
               </header>
+              <p className="muted">{TAG_NOTES[tag]}</p>
               <button onClick={() => onOpen(deployment)} disabled={step !== null}>
                 Open
               </button>

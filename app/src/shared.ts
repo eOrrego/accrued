@@ -18,3 +18,12 @@ export const useNow = () => {
   }, []);
   return now;
 };
+
+/** formatDay writes POSIX milliseconds as a local date. */
+export const formatDay = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** shortAddress keeps the start and the end of a bech32 address. */
+export const shortAddress = (address: string) => `${address.slice(0, 15)}…${address.slice(-6)}`;
+
+/** The repository of the project. */
+export const REPOSITORY = "https://github.com/eOrrego/accrued";

@@ -13,6 +13,7 @@ export const PERIOD_OPTIONS = [
   { label: "2 minutes", ms: 120_000 },
   { label: "10 minutes", ms: 600_000 },
   { label: "1 hour", ms: 3_600_000 },
+  { label: "30 days", ms: 30 * 86_400_000 },
 ] as const;
 
 /** The minimum time between proposing a change to a payroll and applying it. */

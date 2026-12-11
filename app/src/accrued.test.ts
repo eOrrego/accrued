@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VestingDatum } from "@contracts-library/meshjs";
-import { accruedLovelace } from "./accrued";
+import { accruedLovelace, claimableAt, earnedAt, periodPosition, scheduleOf } from "./accrued";
 
 const credential = { kind: "script", hash: "00".repeat(28) } as const;
 
@@ -30,5 +30,60 @@ describe("accruedLovelace", () => {
 
   it("is zero right after a claim took everything accrued", () => {
     expect(accruedLovelace(datum, 5_000_000n, 1_060_000)).toBe(0n);
+  });
+});
+
+const schedule = { total: 10_000_000n, startTime: 1_000_000, endTime: 1_120_000 };
+
+describe("scheduleOf", () => {
+  it("reads the salary in ADA and its period from the datum", () => {
+    expect(scheduleOf(datum)).toEqual(schedule);
+  });
+
+  it("is null for a datum that locks no ADA", () => {
+    const tokens = { ...datum, vesting: [{ policyId: "ab".repeat(28), assetName: "", total: 5n }] };
+    expect(scheduleOf(tokens as unknown as VestingDatum)).toBeNull();
+  });
+});
+
+describe("earnedAt", () => {
+  it("is zero until the period starts and the whole salary once it ends", () => {
+    expect(earnedAt(schedule, 1_000_000)).toBe(0);
+    expect(earnedAt(schedule, 1_120_000)).toBe(10_000_000);
+  });
+
+  it("keeps the fraction of a lovelace that the chain rounds down", () => {
+    // 10 ADA over 120 s accrue 83.33 lovelace every millisecond.
+    expect(earnedAt(schedule, 1_000_001)).toBeCloseTo(83.333, 3);
+  });
+});
+
+describe("claimableAt", () => {
+  it("matches accruedLovelace at every moment of the period, within one lovelace", () => {
+    for (const now of [999_000, 1_000_001, 1_033_333, 1_060_000, 1_119_999, 1_300_000]) {
+      const exact = Number(accruedLovelace(datum, 8_000_000n, now));
+      expect(Math.abs(claimableAt(schedule, 8_000_000n, now) - exact)).toBeLessThan(1);
+    }
+  });
+});
+
+describe("periodPosition", () => {
+  const month = { total: 1n, startTime: 0, endTime: 30 * 86_400_000 };
+
+  it("counts days in a period of 30 days", () => {
+    expect(periodPosition(month, 0)).toBe("Day 1 of 30");
+    expect(periodPosition(month, 11.5 * 86_400_000)).toBe("Day 12 of 30");
+  });
+
+  it("counts minutes in a period of two minutes", () => {
+    expect(periodPosition(schedule, 1_061_000)).toBe("Minute 2 of 2");
+  });
+
+  it("says how long until the period starts", () => {
+    expect(periodPosition(schedule, 958_500)).toBe("Starts in 42 s");
+  });
+
+  it("says when the period ended", () => {
+    expect(periodPosition(schedule, 1_120_000)).toBe("Period ended");
   });
 });

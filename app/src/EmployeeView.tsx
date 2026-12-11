@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Market, Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
-import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
+import { accruedLovelace, claimableAt, formatAda, lovelaceOf, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { latestDeadline, LISTING_OPTIONS, readListing } from "./market";
+import { Meter } from "./Meter";
 import { encodePayrollId } from "./payrolls";
 import { explorer, formatTime, useNow } from "./shared";
+import { Ruler, Slip, statusOf } from "./Slip";
 
-type Props = { wallet: Wallet; provider: PayrollProvider; payrolls: SettingsDeployment[] };
+type Props = {
+  wallet: Wallet;
+  provider: PayrollProvider;
+  payrolls: SettingsDeployment[];
+  /** Takes a wallet without payslips to where it pays itself a period. */
+  onStart: () => void;
+};
 
 type Row = { payroll: Payroll; payrollId: string; slip: Payslip };
 
@@ -14,9 +22,10 @@ type Row = { payroll: Payroll; payrollId: string; slip: Payslip };
  * EmployeeView lists the payslips that the connected wallet holds in every
  * known payroll, shows what each one has accrued second by second from the
  * local clock, and claims it with the payslip. It also lists a payslip for
- * sale in the market of its payroll, with what is left in it.
+ * sale in the market of its payroll, with what is left in it. A wallet without
+ * payslips gets the steps to pay itself a period.
  */
-export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
+export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => {
   const now = useNow();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,93 +142,115 @@ export const EmployeeView = ({ wallet, provider, payrolls }: Props) => {
         </p>
       )}
       {rows?.length === 0 && (
-        <p className="muted">
-          This wallet holds no payslip of the payrolls this browser knows. Share your address with
-          your employer to get paid.
-        </p>
+        <div className="empty">
+          <h3>No payslip in this wallet yet</h3>
+          <p>
+            A payslip arrives when an employer pays a period to your address. To watch one accrue
+            right now, pay yourself a test salary:
+          </p>
+          <ol>
+            <li>Create your payroll under Your payrolls.</li>
+            <li>Pay a period to your own address.</li>
+            <li>Come back here to watch it accrue and claim it.</li>
+          </ol>
+          <button onClick={onStart}>Go to your payrolls</button>
+        </div>
       )}
       <div className="cards">
         {rows?.map((row) => {
           const { slip } = row;
-          const salary = slip.datum.vesting.find((a) => a.policyId === "" && a.assetName === "");
-          const total = salary?.total ?? 0n;
+          const { startTime, endTime } = slip.datum;
+          const schedule = scheduleOf(slip.datum) ?? { total: 0n, startTime, endTime };
+          const { total } = schedule;
           const inInstance = lovelaceOf(slip.instance.output.amount);
           const claimable = accruedLovelace(slip.datum, inInstance, now);
           const claimed = total > inInstance ? total - inInstance : 0n;
-          const span = slip.datum.endTime - slip.datum.startTime;
-          const progress = Math.min(1, Math.max(0, (now - slip.datum.startTime) / span));
+          const accruing = now >= startTime && now < endTime;
           const working = busy?.unit === slip.unit;
           return (
-            <article className="card" key={slip.unit}>
-              <header>
-                <span className="label">Payslip</span>
-                <code title={slip.unit}>{slip.unit.slice(56, 72)}…</code>
-              </header>
-              <p className="accrued">
-                {formatAda(claimable)} <span>ADA to claim</span>
-              </p>
-              <div className="bar">
-                <div style={{ width: `${progress * 100}%` }} />
-              </div>
-              <dl>
-                <dt>Salary</dt>
-                <dd>{formatAda(total)} ADA</dd>
-                <dt>Claimed</dt>
-                <dd>{formatAda(claimed)} ADA</dd>
-                <dt>Accrues from</dt>
-                <dd>{formatTime(slip.datum.startTime)}</dd>
-                <dt>Until</dt>
-                <dd>{formatTime(slip.datum.endTime)}</dd>
-              </dl>
-              <button onClick={() => void claim(row)} disabled={busy !== null || claimable === 0n}>
-                {working && selling !== slip.unit ? busy.step : "Claim"}
-              </button>
-              {selling === slip.unit ? (
-                <div className="sell">
-                  <label className="field">
-                    <span className="label">Price in ADA, for the {formatAda(inInstance)} ADA left</span>
-                    <input
-                      className="amount"
-                      inputMode="decimal"
-                      placeholder="ADA"
-                      value={priceText}
-                      onChange={(event) => setPriceText(event.target.value)}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="label">Open for</span>
-                    <select value={openForMs} onChange={(event) => setOpenForMs(Number(event.target.value))}>
-                      {LISTING_OPTIONS.map((option) => (
-                        <option key={option.ms} value={option.ms}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="actions">
-                    <button onClick={() => void sell(row)} disabled={busy !== null}>
-                      {working ? busy.step : "List for sale"}
-                    </button>
-                    <button className="link" onClick={() => setSelling(null)} disabled={busy !== null}>
-                      Cancel
-                    </button>
-                  </p>
-                </div>
-              ) : (
-                latestDeadline(slip.datum) > now && (
-                  <button
-                    className="link"
-                    onClick={() => {
-                      setSelling(slip.unit);
-                      setPriceText("");
-                    }}
-                    disabled={busy !== null || inInstance === 0n}
-                  >
-                    Sell the remainder
+            <Slip
+              key={slip.unit}
+              title={
+                <>
+                  Payslip <code title={slip.unit}>{slip.unit.slice(56, 68)}</code>
+                </>
+              }
+              status={statusOf(schedule, now)}
+              stub={
+                <>
+                  <dl>
+                    <dt>Salary</dt>
+                    <dd>{formatAda(total)} ADA</dd>
+                    <dt>Claimed</dt>
+                    <dd>{formatAda(claimed)} ADA</dd>
+                    <dt>Accrues from</dt>
+                    <dd>{formatTime(startTime)}</dd>
+                    <dt>Until</dt>
+                    <dd>{formatTime(endTime)}</dd>
+                  </dl>
+                  <button onClick={() => void claim(row)} disabled={busy !== null || claimable === 0n}>
+                    {working && selling !== slip.unit ? busy.step : "Claim"}
                   </button>
-                )
-              )}
-            </article>
+                  {selling === slip.unit ? (
+                    <div className="sell">
+                      <label className="field">
+                        <span className="label">Price in ADA, for the {formatAda(inInstance)} ADA left</span>
+                        <input
+                          className="amount"
+                          inputMode="decimal"
+                          placeholder="ADA"
+                          value={priceText}
+                          onChange={(event) => setPriceText(event.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="label">Open for</span>
+                        <select value={openForMs} onChange={(event) => setOpenForMs(Number(event.target.value))}>
+                          {LISTING_OPTIONS.map((option) => (
+                            <option key={option.ms} value={option.ms}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p className="actions">
+                        <button onClick={() => void sell(row)} disabled={busy !== null}>
+                          {working ? busy.step : "List for sale"}
+                        </button>
+                        <button className="link" onClick={() => setSelling(null)} disabled={busy !== null}>
+                          Cancel
+                        </button>
+                      </p>
+                    </div>
+                  ) : (
+                    latestDeadline(slip.datum) > now && (
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setSelling(slip.unit);
+                          setPriceText("");
+                        }}
+                        disabled={busy !== null || inInstance === 0n}
+                      >
+                        Sell the remainder
+                      </button>
+                    )
+                  )}
+                </>
+              }
+            >
+              <p className="figure-label">To claim</p>
+              <p className="figure">
+                <Meter
+                  valueAt={(ms) => claimableAt(schedule, inInstance, ms)}
+                  lovelacePerSecond={accruing ? (Number(total) * 1000) / (endTime - startTime) : 0}
+                  maxLovelace={Number(total)}
+                />
+                <span className="sr-only">{formatAda(claimable)}</span>
+                <span className="figure-unit">ADA</span>
+              </p>
+              <Ruler schedule={schedule} now={now} />
+            </Slip>
           );
         })}
       </div>
