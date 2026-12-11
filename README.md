@@ -1,25 +1,77 @@
-# accrued
+<h1 align="center">accrued</h1>
 
-Earned wages on Cardano, paid as they accrue.
+<p align="center">Earned wages on Cardano, paid as they accrue.</p>
 
-[![A payslip on accrued, with the salary accruing second by second](docs/img/landing.gif)](https://accrued-demo.netlify.app)
+<p align="center">
+  <a href="https://accrued-demo.netlify.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.gif">
+      <img src="docs/img/hero-light.gif" alt="accrued. Get paid every second. A payslip of the demo payroll on preprod, with its salary accruing second by second." width="840">
+    </picture>
+  </a>
+</p>
 
-**Live demo: [accrued-demo.netlify.app](https://accrued-demo.netlify.app)** · [Try it](#try-it) · [Deployed on preprod](#deployed-on-preprod) · [Security](#security) · [Pitch](pitch.pdf)
+<p align="center">
+  <a href="https://accrued-demo.netlify.app"><b>Live demo</b></a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="#deployed-on-preprod">Deployed on preprod</a> ·
+  <a href="#security">Security</a> ·
+  <a href="pitch.pdf">Pitch</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/eOrrego/accrued/actions/workflows/ci.yml"><img src="https://github.com/eOrrego/accrued/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+</p>
 
 An employer locks a pay period's salary in a ContractsLibrary vesting contract, and the employee withdraws what they have earned at any moment, second by second. The right to collect is a payslip token: whoever holds it collects, so an employee can sell the rest of a period to an investor at a discount and get the money today. The protocol earns a fee on every payslip sale.
 
-## Team
+The payslip above is real: the demo payroll paid 500 test ADA over 30 days on preprod, and the [live demo](https://accrued-demo.netlify.app) reads it from the chain without a wallet.
 
-- Esteban Orrego ([@eOrrego](https://github.com/eOrrego))
+## How it works
 
-## Status
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-dark.webp">
+  <img src="docs/img/how-light.webp" alt="1. The employer pays a period: one transaction locks every salary in a vesting contract and mints a payslip for each employee. 2. The salary accrues every second: the contract releases it in proportion to the time that has passed, and what nobody claims goes back to the employer after the period. 3. The employee claims it, or sells it: whoever holds the payslip claims what has accrued, and selling it on the market pays the rest today, with 1% for the market." width="840">
+</picture>
 
-Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
+On-chain, a payroll is a Settings instance and each salary is a vesting instance, both from ContractsLibrary. accrued adds two validators: `payslip`, which pays a period and authorizes each claim, and `listing`, the market. After a period's claim window, the employer recovers what nobody claimed.
 
-- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued-demo.netlify.app](https://accrued-demo.netlify.app). [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
-- Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
-- Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
-- Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
+```mermaid
+flowchart TB
+    employer([Employer])
+    settings[("Settings · ContractsLibrary")]
+    payslip{{"payslip · mint and withdraw"}}
+    vesting[("Vesting instance · ContractsLibrary")]
+    employee([Employee])
+    listing{{"listing · the payslip market"}}
+    investor([Investor])
+
+    employer -- "pays a period" --> payslip
+    settings -. "paused, limits" .-> payslip
+    payslip -- "locks each salary" --> vesting
+    payslip -- "mints a payslip" --> employee
+    employee -- "claims what has accrued" --> vesting
+    employee -- "lists the payslip" --> listing
+    investor -- "buys it, 1% to the treasury" --> listing
+```
+
+## The app
+
+The employee sees each payslip accrue second by second, claims what has accrued and can sell the rest.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/payslips-dark.webp">
+  <img src="docs/img/payslips-light.webp" alt="Your payslips: one payslip whose period ended, with 5.45 ADA to claim, and one accruing 500 ADA over 30 days, each with a Claim button." width="840">
+</picture>
+
+The employer creates a payroll, pays a period to a list of addresses and recovers what nobody claimed.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/payroll-dark.webp">
+  <img src="docs/img/payroll-light.webp" alt="A payroll seen by its employer: its parameters and the link for employees, the form to pay a period, and a period paid with 500 ADA that becomes recoverable after its claim window." width="620">
+</picture>
+</p>
 
 ## Try it
 
@@ -38,6 +90,29 @@ just -f app/Justfile dev    # http://localhost:5180
 3. In **Pay a period**, click **Add my address** twice, enter 5 and 3 ADA, keep **2 minutes**, click **Pay** and sign.
 4. Click **Watch it accrue in Your payslips** and see both salaries accrue second by second. Claim the 5 ADA one with **Claim** and sign. Lace lists a new transaction about two minutes after it confirms, so click **Refresh** if a payslip is not there yet.
 5. When the period's claim window closes, two minutes after it ends, open your payroll in **Your payrolls** and click **Recover** on the 3 ADA left. The salary nobody claimed comes back to the employer.
+
+## Where to look
+
+| Judging criterion | In this repository |
+|---|---|
+| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 87 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
+| Innovation and real-world use | A salary is a token that can be claimed or sold: [How it works](#how-it-works), the [pitch](pitch.pdf), and the three ContractsLibrary explorations the [Roadmap](#roadmap) answers. |
+| Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued-demo.netlify.app) runs them. |
+| Security | A review against 33 eUTxO vulnerability classes, seven invariants with their tests, a threat model and the known limits: [Security](#security). |
+| Tools | `cardano-init` scaffold, Aiken, MeshJS, Yaci DevKit, and the Settings and vesting contracts of ContractsLibrary: [Status](#status) and [DevEx feedback](#devex-feedback). |
+
+## Team
+
+- Esteban Orrego ([@eOrrego](https://github.com/eOrrego))
+
+## Status
+
+Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
+
+- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued-demo.netlify.app](https://accrued-demo.netlify.app). [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
+- Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
+- Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
+- Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
 
 ## Deployed on preprod
 
@@ -60,6 +135,9 @@ Every step of the cycle ran on preprod, from the CLI and from the web app signed
 
 The `payslip` and `listing` validators were reviewed against the 33 eUTxO vulnerability classes of the `review-contract` skill of [cardano-dev-skills](https://github.com/cardano-foundation/cardano-dev-skills). No critical, high or medium finding is open, and the low and informational ones are listed under *Known limits*. Every rule of [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md) has its own Aiken test, and the devnet end-to-end test runs the whole cycle against the compiled scripts.
 
+<details>
+<summary>The seven invariants, with the rules and tests that enforce each one</summary>
+
 | Invariant | Rules | Tests |
 |---|---|---|
 | Only the employer mints payslips, while the payroll is not paused, each name once and each with its instance | P1 to P10 | `rejects_without_employer_signature`, `rejects_when_paused`, `rejects_unspent_seed`, `rejects_extra_mint`, `rejects_repeated_lock_ix` |
@@ -69,6 +147,8 @@ The `payslip` and `listing` validators were reviewed against the 33 eUTxO vulner
 | A buy pays the seller at their exact address and the treasury its fee, once per listing | M1, M5 | `rejects_one_payment_for_two_listings`, `rejects_seller_paid_at_other_stake`, `rejects_seller_paid_without_tag`, `rejects_unpaid_fee`, `prop_fee_split_is_exact` |
 | A buyer pays only for a payslip that collects at least the price, with time left to collect it | M3, M4 | `rejects_price_over_instance`, `rejects_recovery_inside_buyer_window`, `rejects_buy_after_deadline`, `rejects_unbounded_validity`, `rejects_instance_of_other_payslip` |
 | Only the seller takes back a listed payslip without paying | L1 | `rejects_withdraw_without_seller`, `rejects_withdraw_signed_by_stake_key` |
+
+</details>
 
 Threat model:
 
@@ -145,7 +225,21 @@ What cost time:
 
 Before the event there were practice projects with cardano-init and throwaway experiments against ContractsLibrary, all kept private, plus a design document written on 6 December. One experiment prototyped the core mechanism: a vesting lock whose beneficiary is a script that requires a token. No code was copied from that preparation. The first commit is the untouched cardano-init scaffold, and every later commit was written during the hackathon.
 
-## Architecture
+## Development
+
+```bash
+just build    # Build all components (on-chain first, so the blueprint exists)
+just test     # Build the blueprint, then run every component's tests in order
+just clean    # Remove build artifacts
+just -f app/Justfile dev    # the web app on preprod, at http://localhost:5180
+```
+
+`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
+
+When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically; with no local devnet it uses Demeter's Blockfrost-compatible API when `DEMETER_API_KEY` is set, and Koios otherwise. You never wire this by hand — it follows the presence of `INDEXER_URL` in `.env`.
+
+<details>
+<summary>Project layout</summary>
 
 ```
 accrued/
@@ -160,21 +254,10 @@ accrued/
 └── README.md
 ```
 
-## Quick Start
+</details>
 
-```bash
-just build    # Build all components (on-chain first, so the blueprint exists)
-just test     # Build the blueprint, then run every component's tests in order
-just clean    # Remove build artifacts
-```
-
-## Development
-
-`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
-
-When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically; with no local devnet it uses Demeter's Blockfrost-compatible API when `DEMETER_API_KEY` is set, and Koios otherwise. You never wire this by hand — it follows the presence of `INDEXER_URL` in `.env`.
-
-## On-chain: Aiken
+<details>
+<summary>On-chain: Aiken</summary>
 
 The `on-chain/` directory contains the smart contract logic written in Aiken.
 
@@ -186,7 +269,10 @@ just build-on-chain
 just test-on-chain
 ```
 
-## Off-chain: MeshJS
+</details>
+
+<details>
+<summary>Off-chain: MeshJS</summary>
 
 The `off-chain/` directory contains the transaction building and submission logic written in TypeScript.
 
@@ -195,7 +281,10 @@ just build-off-chain
 just test-off-chain
 ```
 
-## App: Vite + React
+</details>
+
+<details>
+<summary>App: Vite + React</summary>
 
 The `app/` directory is the web app, with a tab for each side. Connect a CIP-30 wallet such as Lace, with preprod selected in its network settings.
 
@@ -210,7 +299,10 @@ just -f app/Justfile dev    # http://localhost:5180
 
 The app reads chain data and submits through a proxy of the dev server: Koios by default, or Demeter when `app/.env` sets `DEMETER_API_KEY` (see [`app/.env.example`](app/.env.example)). The proxy adds the key to each request, so it never reaches the browser. A production build always reads through Koios: the hosted demo serves it from Netlify, where the rule in `app/public/_redirects` proxies `/koios-preprod/*` to Koios preprod without a key.
 
-## contracts-library (beta)
+</details>
+
+<details>
+<summary>contracts-library (beta) and the CLI</summary>
 
 The payroll is a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library) that holds its parameters: whether it is paused, the maximum salary per payslip and the minimum time the employee has to claim. Each salary is locked in a ContractsLibrary **vesting** instance. The Settings and vesting validators ship precompiled in `@contracts-library/meshjs`, so they aren't in `blueprint/plutus.json`. Run the payroll from the off-chain component:
 
@@ -226,7 +318,10 @@ just -f off-chain/Justfile recover <pay-tx-hash>     # after the claim window, r
 
 The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
-## Devnet: Yaci DevKit
+</details>
+
+<details>
+<summary>Devnet: Yaci DevKit</summary>
 
 The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
 
@@ -236,7 +331,10 @@ The integration tests need the Yaci DevKit CLI, installed with `npm install -g @
 just test-integration
 ```
 
-## Network
+</details>
+
+<details>
+<summary>Network</summary>
 
 The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](.env) — which every component reads at runtime. This project runs on **preprod**:
 
@@ -244,3 +342,5 @@ The active network is controlled by a single variable — `CARDANO_NETWORK` in [
 CARDANO_NETWORK=preprod
 ```
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. On a public network the off-chain component uses [Koios](https://koios.rest) with no key, or a [Demeter](https://demeter.run) API key for that network when `DEMETER_API_KEY` is set. Put the key in `off-chain/.env.local`, which git ignores, never in the committed `.env`.
+
+</details>
