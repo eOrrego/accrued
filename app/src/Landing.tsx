@@ -170,8 +170,8 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
           <li>
             <h3>Get a wallet</h3>
             <p>
-              Install <a href={LACE_URL}>Lace</a> in this browser and create a wallet. Any wallet
-              that follows CIP-30 works.
+              Install <a href={LACE_URL}>Lace</a> in this browser and create a wallet. The app is
+              tested with Lace and connects to any CIP-30 wallet it finds.
             </p>
           </li>
           <li>

@@ -6,6 +6,7 @@ import {
   TxBuilder,
 } from "@meshsdk/core";
 import { KoiosProvider, type PayrollProvider, waitForTx, withRetry } from "accrued-off-chain";
+import { steadyReads } from "./answered";
 
 declare const __NETWORK__: "preview" | "preprod" | "mainnet";
 declare const __PROVIDER_PATH__: string;
@@ -53,7 +54,7 @@ export const connectWallet = async (key: string): Promise<Wallet> => {
   if (entry === undefined) {
     throw new Error(`the wallet cannot be connected because ${key} is not installed in this browser`);
   }
-  return { name: displayName(key, entry), api: await entry.enable() };
+  return { name: displayName(key, entry), api: steadyReads(await entry.enable()) };
 };
 
 /** walletAddress returns the change address of the wallet in bech32. */
