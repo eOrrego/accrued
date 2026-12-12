@@ -8,8 +8,9 @@ import {
 } from "accrued-off-chain";
 import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
+import { Reading, Receipt } from "./Feedback";
 import { buyBlocked, buyCost } from "./market";
-import { explorer, formatTime, useNow } from "./shared";
+import { formatTime, useNow } from "./shared";
 import { Slip } from "./Slip";
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
   provider: PayrollProvider;
   payrolls: SettingsDeployment[];
   walletAddress: string;
+  onPayslips: () => void;
 };
 
 type Offer = { market: Market; open: MarketListing };
@@ -29,7 +31,7 @@ const offerKey = ({ open }: Offer) => `${open.utxo.input.txHash}#${open.utxo.inp
  * market fee. The connected wallet buys a listing, or withdraws its own. A
  * bought payslip shows up in the employee view, where it is claimed.
  */
-export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Props) => {
+export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPayslips }: Props) => {
   const now = useNow();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,8 +77,8 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
       setDone({
         text:
           action === "buy"
-            ? "Bought. The payslip is in Your payslips, where you claim it."
-            : "Withdrawn. The payslip is back in Your payslips.",
+            ? "Purchase confirmed. Claim the salary in Your payslips."
+            : "Listing withdrawn. Check Your payslips once your wallet syncs.",
         txHash,
       });
       await load();
@@ -88,13 +90,13 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
     }
   };
 
-  if (offers === null && error === null) return <p className="muted">Reading the market…</p>;
+  const reading = offers === null && error === null;
 
   return (
     <section>
       <div className="section-head">
         <h2>Market</h2>
-        <button className="link" onClick={() => void load()} disabled={busy !== null}>
+        <button className="link" onClick={() => void load()} disabled={reading || busy !== null}>
           Refresh
         </button>
       </div>
@@ -102,22 +104,16 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
         Buy what is left of a payslip today and claim it as it accrues. The employer cannot take the
         salary back before the payslip's recovery time.
       </p>
-      {error && <p className="error">{error}</p>}
-      {done && (
-        <p className="success">
-          {done.text}{" "}
-          <a href={`${explorer}/transaction/${done.txHash}`} target="_blank" rel="noreferrer">
-            See the transaction
-          </a>
-        </p>
-      )}
+      {reading && <Reading>Reading the market…</Reading>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {done && <Receipt hash={done.txHash}>{done.text}</Receipt>}
       {offers?.length === 0 && (
         <div className="empty">
           <h3>No payslip is for sale right now</h3>
           <p>
-            A holder lists one from Your payslips with Sell the remainder, and it shows up here for
-            every wallet.
+            To list a payslip, choose Sell the remainder in Your payslips. To check for new offers, choose Refresh.
           </p>
+          <button onClick={onPayslips}>Go to Your payslips</button>
         </div>
       )}
       <div className="cards">
@@ -157,14 +153,15 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress }: Prop
                         <dd>{formatAda(cost.toTreasury)} ADA, the lowest an output holds</dd>
                       </>
                     )}
-                    <dt>Seller gets</dt>
+                    <dt>{own ? "You get if sold" : "Seller gets"}</dt>
                     <dd>{formatAda(cost.sellerGets)} ADA</dd>
-                    <dt>You pay</dt>
-                    <dd>{formatAda(cost.total)} ADA plus the network fee</dd>
+                    <dt>{own ? "Buyer pays" : "You pay"}</dt>
+                    <dd><strong>{formatAda(cost.total)} ADA</strong> plus the network fee</dd>
                     <dt>Open until</dt>
                     <dd>{formatTime(listing.deadline)}</dd>
                   </dl>
-                  {blocked && <p className="muted">{blocked}</p>}
+                  {own && <p className="hint">Withdraw to return the payslip to this wallet.</p>}
+                  {blocked && <p className="hint">{blocked}</p>}
                   {own ? (
                     <button onClick={() => void run(offer, "withdraw")} disabled={busy !== null}>
                       {working ? busy.step : "Withdraw listing"}

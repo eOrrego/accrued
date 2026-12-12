@@ -2,6 +2,7 @@ import { useState } from "react";
 import { launchPayroll, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
 import { NETWORK, submitWithWallet, type Wallet } from "./chain";
 import { APPLY_DELAY_MS, readPayrollParams } from "./employer";
+import { preview } from "./Feedback";
 import { encodePayrollId, type PayrollTag, tagPayrolls } from "./payrolls";
 
 type Props = {
@@ -31,6 +32,10 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
   const [windowMinutes, setWindowMinutes] = useState("2");
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const rules = preview(() => readPayrollParams(maxAda, windowMinutes));
+  const invalidMax = rules.error?.includes("max per payslip");
+  const invalidWindow = rules.error?.includes("claim window");
 
   const create = async () => {
     setError(null);
@@ -68,24 +73,47 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
       </p>
       <article className="card">
         <p className="muted">
-          This wallet becomes the employer: only it can pay periods, change the payroll and recover
-          what employees leave unclaimed. Creating it costs a deposit of 2 ADA, which is not
-          refunded, plus the network fee.
+          Only this wallet can pay periods, change the payroll and recover unclaimed salary.
         </p>
         <label className="field">
           <span className="label">Maximum salary per payslip, in ADA</span>
-          <input inputMode="decimal" value={maxAda} onChange={(event) => setMaxAda(event.target.value)} />
+          <input
+            inputMode="decimal"
+            disabled={step !== null}
+            aria-invalid={invalidMax}
+            aria-describedby={invalidMax ? "rules-error" : undefined}
+            value={maxAda}
+            onChange={(event) => {
+              setError(null);
+              setMaxAda(event.target.value);
+            }}
+          />
         </label>
         <label className="field">
           <span className="label">Minutes employees keep to claim after a period ends</span>
           <input
             inputMode="numeric"
+            disabled={step !== null}
+            aria-invalid={invalidWindow}
+            aria-describedby={invalidWindow ? "rules-error" : undefined}
             value={windowMinutes}
-            onChange={(event) => setWindowMinutes(event.target.value)}
+            onChange={(event) => {
+              setError(null);
+              setWindowMinutes(event.target.value);
+            }}
           />
         </label>
-        {error && <p className="error">{error}</p>}
-        <button onClick={() => void create()} disabled={step !== null}>
+        {rules.error && (
+          <p className="error" id="rules-error">
+            {invalidMax ? "Enter more than 0 ADA with up to 6 decimal places." : "Enter a whole number of minutes above 0."}
+          </p>
+        )}
+        <p className="summary">
+          Creating this payroll requires a <strong>non-refundable 2 ADA deposit</strong> plus the network fee.
+          You fund salaries when you pay a period.
+        </p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button onClick={() => void create()} disabled={step !== null || rules.error !== null}>
           {step ?? "Create your payroll"}
         </button>
       </article>
@@ -106,7 +134,11 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
                 <code title={id}>{deployment.seedUtxo.txHash.slice(0, 16)}…</code>
               </header>
               <p className="muted">{TAG_NOTES[tag]}</p>
-              <button onClick={() => onOpen(deployment)} disabled={step !== null}>
+              <button
+                aria-label={`Open ${tag} payroll ${deployment.seedUtxo.txHash.slice(0, 16)}`}
+                onClick={() => onOpen(deployment)}
+                disabled={step !== null}
+              >
                 Open
               </button>
             </article>

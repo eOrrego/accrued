@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { deserializeAddress } from "@meshsdk/core";
 import type { SettingsDeployment } from "accrued-off-chain";
 import deployed from "../../off-chain/settings.json";
@@ -13,6 +13,7 @@ import {
 } from "./chain";
 import { EmployeeView } from "./EmployeeView";
 import { EmployerView } from "./EmployerView";
+import { CopyButton } from "./Feedback";
 import { Home } from "./Home";
 import { InvestorView } from "./InvestorView";
 import { Landing } from "./Landing";
@@ -55,6 +56,13 @@ export const App = () => {
   const [address, setAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+
+  const activeTab = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    // After a view replaces the initiating button, resume keyboard navigation at the active tab.
+    if (document.activeElement === document.body) activeTab.current?.focus();
+  }, [wallet, tab, openPayroll]);
 
   const connect = async (key: string) => {
     setError(null);
@@ -99,18 +107,22 @@ export const App = () => {
           </a>
         </nav>
         {wallet !== null && address !== null && (
-          <button
+          <CopyButton
             className="wallet-chip"
-            title={`${address}. Click to copy it.`}
-            onClick={() => void navigator.clipboard.writeText(address)}
+            value={address}
+            label={`Copy ${wallet.name} ${shortAddress(address)} wallet address`}
           >
             {wallet.name}
             <code>{shortAddress(address)}</code>
-          </button>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+              <rect x="5" y="5" width="9" height="9" rx="2" />
+              <path d="M3 11H2V2h9v1" />
+            </svg>
+          </CopyButton>
         )}
       </header>
 
-      {opened.error && <p className="error">{opened.error}</p>}
+      {opened.error && <p className="error" role="alert">{opened.error}</p>}
 
       {wallet === null || address === null ? (
         <Landing
@@ -122,9 +134,16 @@ export const App = () => {
         />
       ) : (
         <>
-          <nav className="tabs">
+          <h1 className="sr-only">accrued</h1>
+          <nav className="tabs" aria-label="Workspace">
             {TABS.map(({ id, label }) => (
-              <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+              <button
+                key={id}
+                ref={tab === id ? activeTab : undefined}
+                aria-current={tab === id ? "page" : undefined}
+                className={tab === id ? "active" : ""}
+                onClick={() => setTab(id)}
+              >
                 {label}
               </button>
             ))}
@@ -138,7 +157,13 @@ export const App = () => {
             />
           )}
           {tab === "market" && (
-            <InvestorView wallet={wallet} provider={provider} payrolls={payrolls} walletAddress={address} />
+            <InvestorView
+              wallet={wallet}
+              provider={provider}
+              payrolls={payrolls}
+              walletAddress={address}
+              onPayslips={() => setTab("payslips")}
+            />
           )}
           {tab === "payrolls" &&
             (openPayroll === null ? (

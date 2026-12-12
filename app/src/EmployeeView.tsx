@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Market, Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
 import { accruedLovelace, claimableAt, formatAda, lovelaceOf, missesOther, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
-import { latestDeadline, LISTING_OPTIONS, readListing } from "./market";
+import { adaText } from "./employer";
+import { preview, Reading, Receipt } from "./Feedback";
+import { buyCost, latestDeadline, LISTING_OPTIONS, readListing } from "./market";
 import { Meter } from "./Meter";
 import { encodePayrollId } from "./payrolls";
-import { explorer, formatTime, useNow } from "./shared";
+import { formatTime, useNow } from "./shared";
 import { Ruler, Slip, statusOf } from "./Slip";
 
 type Props = {
@@ -30,8 +32,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ unit: string; step: string } | null>(null);
-  const [lastClaim, setLastClaim] = useState<string | null>(null);
-  const [lastListing, setLastListing] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ hash: string; text: string } | null>(null);
   const [selling, setSelling] = useState<string | null>(null);
   const [priceText, setPriceText] = useState("");
   const [openForMs, setOpenForMs] = useState<number>(LISTING_OPTIONS[0].ms);
@@ -87,7 +88,8 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
 
   const claim = async ({ payroll, slip }: Row) => {
     setError(null);
-    setLastClaim(null);
+    setReceipt(null);
+    if (selling === slip.unit) setSelling(null);
     setBusy({ unit: slip.unit, step: "Building the claim" });
     try {
       const built = await payroll.claim(slip);
@@ -98,11 +100,11 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
         (step) => setBusy({ unit: slip.unit, step }),
         undefined,
         (confirmed) => {
-          setLastClaim(confirmed);
+          setReceipt({ hash: confirmed, text: "Claim confirmed." });
           void load(slip.unit);
         },
       );
-      setLastClaim(txHash);
+      setReceipt({ hash: txHash, text: "Claim confirmed." });
       await load();
     } catch (cause) {
       setError(`the salary cannot be claimed because ${(cause as Error).message}`);
@@ -113,7 +115,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
 
   const sell = async ({ payroll, slip }: Row) => {
     setError(null);
-    setLastListing(null);
+    setReceipt(null);
     setBusy({ unit: slip.unit, step: "Building the listing" });
     try {
       const { price, deadline } = readListing({
@@ -133,7 +135,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
       const txHash = await submitWithWallet(built, wallet, provider, (step) =>
         setBusy({ unit: slip.unit, step }),
       );
-      setLastListing(txHash);
+      setReceipt({ hash: txHash, text: "Listed for sale. Manage your listing in Market." });
       setSelling(null);
       setPriceText("");
       await load();
@@ -144,36 +146,23 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
     }
   };
 
-  if (rows === null && error === null) return <p className="muted">Reading your payslips…</p>;
+  const reading = rows === null && error === null;
 
   return (
     <section>
       <div className="section-head">
         <h2>Your payslips</h2>
-        <button className="link" onClick={() => void load()} disabled={busy !== null}>
+        <button className="link" onClick={() => void load()} disabled={reading || busy !== null}>
           Refresh
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
-      {lastClaim && (
-        <p className="success">
-          Claimed.{" "}
-          <a href={`${explorer}/transaction/${lastClaim}`} target="_blank" rel="noreferrer">
-            See the transaction
-          </a>
-        </p>
-      )}
-      {lastListing && (
-        <p className="success">
-          Listed for sale. Buyers find it in the Market tab.{" "}
-          <a href={`${explorer}/transaction/${lastListing}`} target="_blank" rel="noreferrer">
-            See the transaction
-          </a>
-        </p>
-      )}
+      {reading && <Reading>Reading your payslips…</Reading>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {receipt && <Receipt hash={receipt.hash}>{receipt.text}</Receipt>}
       {rows?.length === 0 && (
         <div className="empty">
-          <h3>No payslip in this wallet yet</h3>
+          <h3>No payslips in this wallet</h3>
+          <p>Just got paid? {wallet.name} can take a few minutes to sync. Then choose Refresh.</p>
           <p>
             A payslip arrives when an employer pays a period to your address. To watch one accrue
             right now, pay yourself a test salary:
@@ -197,6 +186,11 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
           const claimed = total > inInstance ? total - inInstance : 0n;
           const accruing = now >= startTime && now < endTime;
           const working = busy?.unit === slip.unit;
+          const limit = latestDeadline(slip.datum);
+          const listing = selling === slip.unit && priceText.trim()
+            ? preview(() => readListing({ priceText, openForMs, remaining: inInstance, datum: slip.datum, now }))
+            : null;
+          const proceeds = listing?.value && buyCost(listing.value.price);
           return (
             <Slip
               key={slip.unit}
@@ -218,6 +212,15 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                     <dt>Until</dt>
                     <dd>{formatTime(endTime)}</dd>
                   </dl>
+                  <p className="hint">
+                    {claimable > 0n
+                      ? "Claim sends accrued ADA to this wallet. Network fees apply."
+                      : now < startTime
+                        ? "You can claim once the salary starts accruing."
+                        : accruing && inInstance > 0n
+                          ? "Wait for more salary to accrue before claiming again."
+                          : "No salary left to claim."}
+                  </p>
                   <button onClick={() => void claim(row)} disabled={busy !== null || claimable === 0n}>
                     {working && selling !== slip.unit ? busy.step : "Claim"}
                   </button>
@@ -229,13 +232,21 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                           className="amount"
                           inputMode="decimal"
                           placeholder="ADA"
+                          autoFocus
+                          disabled={busy !== null}
+                          aria-invalid={!!listing?.error}
+                          aria-describedby="sale-summary"
                           value={priceText}
                           onChange={(event) => setPriceText(event.target.value)}
                         />
                       </label>
                       <label className="field">
                         <span className="label">Open for</span>
-                        <select value={openForMs} onChange={(event) => setOpenForMs(Number(event.target.value))}>
+                        <select
+                          disabled={busy !== null}
+                          value={openForMs}
+                          onChange={(event) => setOpenForMs(Number(event.target.value))}
+                        >
                           {LISTING_OPTIONS.map((option) => (
                             <option key={option.ms} value={option.ms}>
                               {option.label}
@@ -243,8 +254,27 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                           ))}
                         </select>
                       </label>
+                      <p
+                        id="sale-summary"
+                        className={listing?.error || limit <= now ? "error" : "summary"}
+                        aria-live="polite"
+                      >
+                        {limit <= now ? (
+                          "There is no time left for a buyer."
+                        ) : listing?.error ? (
+                          `Enter more than 0 and at most ${adaText(inInstance)} ADA. Use up to 6 decimal places.`
+                        ) : proceeds ? (
+                          <>
+                            If sold, you get <strong>{adaText(proceeds.sellerGets)} ADA</strong> after
+                            the {adaText(proceeds.fee)} ADA market fee. The buyer gets the remaining salary.
+                            {now + openForMs > limit && ` This listing closes early at ${formatTime(limit)}.`}
+                          </>
+                        ) : (
+                          "Enter a price to see what you would receive after the market fee."
+                        )}
+                      </p>
                       <p className="actions">
-                        <button onClick={() => void sell(row)} disabled={busy !== null}>
+                        <button onClick={() => void sell(row)} disabled={busy !== null || !listing?.value}>
                           {working ? busy.step : "List for sale"}
                         </button>
                         <button className="link" onClick={() => setSelling(null)} disabled={busy !== null}>
@@ -253,7 +283,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                       </p>
                     </div>
                   ) : (
-                    latestDeadline(slip.datum) > now && (
+                    limit > now && (
                       <button
                         className="link"
                         onClick={() => {

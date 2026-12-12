@@ -7,7 +7,7 @@ export const explorer =
 
 /** formatTime writes POSIX milliseconds as a local date and time. */
 export const formatTime = (ms: number) =>
-  new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  new Date(ms).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium" });
 
 /** useNow returns the local clock, updated every second. */
 export const useNow = () => {
@@ -20,7 +20,7 @@ export const useNow = () => {
 };
 
 /** formatDay writes POSIX milliseconds as a local date. */
-export const formatDay = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" });
+export const formatDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 /** shortAddress keeps the start and the end of a bech32 address. */
 export const shortAddress = (address: string) => `${address.slice(0, 15)}…${address.slice(-6)}`;

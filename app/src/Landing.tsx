@@ -51,6 +51,22 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
     };
   }, [provider]);
 
+  useEffect(() => {
+    if (!("IntersectionObserver" in window)) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("revealed");
+        observer.unobserve(entry.target);
+      }
+    });
+    for (const section of document.querySelectorAll(".band")) {
+      if (section.getBoundingClientRect().top >= window.innerHeight) observer.observe(section);
+    }
+    return () => observer.disconnect();
+  }, []);
+
   const showcase = paid === undefined ? null : showcaseAt(paid, example, now);
   const schedule = showcase?.schedule ?? example;
   const rate = lovelacePerSecond(schedule);
@@ -79,11 +95,12 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
             How to try it
           </a>
         </div>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
       </section>
 
       <Slip
         wide
+        reading={showcase === null}
         title={
           showcase?.live === false
             ? `A salary of ${adaText(schedule.total)} ADA over 30 days`
@@ -100,11 +117,11 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
           <div className="facts">
             <dl>
               <dt>Salary</dt>
-              <dd>{adaText(schedule.total)} ADA</dd>
+              <dd>{showcase && `${adaText(schedule.total)} ADA`}</dd>
               <dt>Accrues from</dt>
-              <dd>{formatDay(schedule.startTime)}</dd>
+              <dd>{showcase && formatDay(schedule.startTime)}</dd>
               <dt>Until</dt>
-              <dd>{formatDay(schedule.endTime)}</dd>
+              <dd>{showcase && formatDay(schedule.endTime)}</dd>
             </dl>
             {showcase?.live && SHOWCASE_PAY_TX !== null ? (
               <a href={`${explorer}/transaction/${SHOWCASE_PAY_TX}`} target="_blank" rel="noreferrer">
@@ -119,7 +136,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
         <p className="figure-label">Earned so far</p>
         <p className="figure">
           {showcase === null ? (
-            <Meter valueAt={() => 0} lovelacePerSecond={rate} maxLovelace={Number(schedule.total)} size="hero" />
+            <span className="meter meter-hero skeleton" />
           ) : (
             <Meter
               key={showcase.live ? "live" : "example"}
@@ -130,11 +147,13 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
               rollIn
             />
           )}
-          <span className="sr-only">{formatAda(BigInt(Math.floor(earnedAt(schedule, now))))}</span>
+          {showcase && <span className="sr-only">{formatAda(BigInt(Math.floor(earnedAt(schedule, now))))}</span>}
           <span className="figure-unit">ADA</span>
-          <span className="figure-rate">{formatAda(BigInt(Math.round(rate)))} ADA every second</span>
+          <span className="figure-rate">
+            {showcase && `${formatAda(BigInt(Math.round(rate)))} ADA every second`}
+          </span>
         </p>
-        <Ruler schedule={schedule} now={now} />
+        {showcase ? <Ruler schedule={schedule} now={now} /> : <div className="ruler skeleton" />}
       </Slip>
 
       <section className="band" id="how">

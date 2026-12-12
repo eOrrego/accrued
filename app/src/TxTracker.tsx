@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { explorer, useNow } from "./shared";
+import { useEffect, useState } from "react";
+import { CopyButton, Transaction } from "./Feedback";
+import { useNow } from "./shared";
 import {
   currentTx,
   elapsedOf,
@@ -22,29 +23,37 @@ const DONE_MS = 12_000;
  */
 const Tracker = ({ progress }: { progress: TxProgress }) => {
   const now = useNow();
+  const [focused, setFocused] = useState(false);
   const { stage, txHash } = progress;
   const elapsed = elapsedOf(progress, now);
   const onChain = stage === "wallet" || stage === "done";
+  // The final wallet check can time out even after the transaction confirms.
+  const milestones = milestonesOf(progress);
 
   useEffect(() => {
-    if (stage !== "done") return;
+    if (stage !== "done" || focused) return;
     const timer = setTimeout(() => {
       if (currentTx() === progress) publishTx(null);
     }, DONE_MS);
     return () => clearTimeout(timer);
-  }, [progress, stage]);
+  }, [progress, stage, focused]);
 
   return (
-    <aside className="tx-tracker" aria-label="Transaction in progress">
+    <aside
+      className="tx-tracker"
+      aria-label="Transaction status"
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
       <ol className="tx-steps">
-        {milestonesOf(progress).map(({ label, state }) => (
+        {milestones.map(({ label, state }, index) => (
           <li key={label} className={`tx-step-${state}`} aria-current={state === "current" ? "step" : undefined}>
-            {label}
+            {index === milestones.length - 1 ? `${progress.walletName} sync check` : label}
           </li>
         ))}
       </ol>
-      <p className="tx-message" role="status">
-        {messageOf(progress)}
+      <p className="tx-message">
+        {stage === "done" ? <strong>Transaction confirmed on chain.</strong> : messageOf(progress)}
       </p>
       <p className="tx-meta">
         {elapsed !== null && (
@@ -54,13 +63,13 @@ const Tracker = ({ progress }: { progress: TxProgress }) => {
         )}
         {txHash !== null &&
           (onChain ? (
-            <a href={`${explorer}/transaction/${txHash}`} target="_blank" rel="noreferrer">
-              See the transaction
-            </a>
+            <Transaction hash={txHash} compact />
           ) : (
-            <code title={txHash}>{txHash.slice(0, 12)}…</code>
+            <CopyButton value={txHash} label="Copy transaction ID">
+              Copy ID <code>{txHash.slice(0, 8)}…</code>
+            </CopyButton>
           ))}
-        <button className="link" onClick={() => publishTx(null)}>
+        <button className="link hide-tracker" onClick={() => publishTx(null)}>
           Hide
         </button>
       </p>
@@ -70,10 +79,16 @@ const Tracker = ({ progress }: { progress: TxProgress }) => {
 
 /**
  * TxTracker shows the transaction that the app is sending, at the bottom of
- * the window and over every view. It renders nothing when no transaction is in
- * progress.
+ * the window and over every view. Only stage changes are announced, never clock ticks.
  */
 export const TxTracker = () => {
   const progress = useTxProgress();
-  return progress === null ? null : <Tracker progress={progress} />;
+  return (
+    <>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {progress && messageOf(progress)}
+      </span>
+      {progress && <Tracker progress={progress} />}
+    </>
+  );
 };

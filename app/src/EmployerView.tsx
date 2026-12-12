@@ -11,9 +11,10 @@ import {
 import { formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { adaText, type EmployeeRow, PERIOD_OPTIONS, payBlocked, readEmployees } from "./employer";
+import { CopyButton, preview, Reading, Receipt, Transaction } from "./Feedback";
 import { encodePayrollId } from "./payrolls";
 import { type PaidPeriod, periodsOf, rememberPeriod } from "./periods";
-import { explorer, formatTime, useNow } from "./shared";
+import { formatTime, useNow } from "./shared";
 
 type Props = {
   wallet: Wallet;
@@ -63,7 +64,7 @@ export const EmployerView = ({
     [provider, wallet, deployment],
   );
   const [status, setStatus] = useState<Status | null>(null);
-  const [periods, setPeriods] = useState<PeriodRow[]>([]);
+  const [periods, setPeriods] = useState<PeriodRow[] | null>(null);
   const [rows, setRows] = useState<EmployeeRow[]>([BLANK_ROW]);
   const [periodMs, setPeriodMs] = useState<number>(PERIOD_OPTIONS[0].ms);
   const [busy, setBusy] = useState<{ key: string; step: string } | null>(null);
@@ -166,6 +167,14 @@ export const EmployerView = ({
 
   const blocked = status === null ? null : payBlocked(status.state, isEmployer);
 
+  const payment = useMemo(() => {
+    if (!status || blocked || rows.every(({ address, ada }) => !address.trim() && !ada.trim())) return null;
+    return preview(() => readEmployees(rows, status.state.params.maxPerPayslip, NETWORK));
+  }, [status, blocked, rows]);
+  const invalid = payment?.error?.match(/field "(address|amount)" of employee (\d+)/);
+  const invalidRow = Number(invalid?.[2]) - 1;
+  const duration = PERIOD_OPTIONS.find(({ ms }) => ms === periodMs)?.label;
+
   return (
     <section>
       <div className="section-head">
@@ -179,24 +188,21 @@ export const EmployerView = ({
           </button>
         </span>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       {done && (
-        <p className="success">
-          {done.label}.{" "}
-          <a href={`${explorer}/transaction/${done.txHash}`} target="_blank" rel="noreferrer">
-            See the transaction
-          </a>
+        <div className="result">
+          <Receipt hash={done.txHash}>{done.label} on {NETWORK}.</Receipt>
           {done.own && (
             <button className="link" onClick={onPaid}>
               Watch it accrue in Your payslips
             </button>
           )}
-        </p>
+        </div>
       )}
 
       <article className="card">
         {status === null ? (
-          <p className="muted">Reading the payroll…</p>
+          error ? <p>Refresh to retry the payroll read.</p> : <Reading>Reading the payroll…</Reading>
         ) : (
           <dl>
             <dt>Parameters</dt>
@@ -222,15 +228,13 @@ export const EmployerView = ({
             <dd>{isEmployer ? "this wallet" : <code>{deployment.authKeyHash.slice(0, 16)}…</code>}</dd>
           </dl>
         )}
-        <label className="field">
-          <span className="label">Link for employees</span>
-          <span className="copy">
-            <input readOnly value={shareLink} onFocus={(event) => event.target.select()} />
-            <button className="link" onClick={() => void navigator.clipboard.writeText(shareLink)}>
-              Copy
-            </button>
-          </span>
-        </label>
+        <div className="field">
+          <label className="label" htmlFor="share-link">Link for employees</label>
+          <div className="copy">
+            <input id="share-link" readOnly value={shareLink} onFocus={(event) => event.target.select()} />
+            <CopyButton value={shareLink} label="Copy link for employees">Copy</CopyButton>
+          </div>
+        </div>
       </article>
 
       <h3>Pay a period</h3>
@@ -241,26 +245,43 @@ export const EmployerView = ({
       <article className="card">
         {rows.map((row, i) => (
           <div className="employee" key={i}>
-            <input
-              placeholder={`Address of employee ${i + 1}`}
-              value={row.address}
-              onChange={(event) => setRow(i, { address: event.target.value })}
-            />
-            <input
-              className="amount"
-              placeholder="ADA"
-              inputMode="decimal"
-              value={row.ada}
-              onChange={(event) => setRow(i, { ada: event.target.value })}
-            />
+            <label className="field">
+              <span className="label">Employee {i + 1} · {NETWORK} address</span>
+              <input
+                placeholder={`Address of employee ${i + 1}`}
+                value={row.address}
+                disabled={busy !== null}
+                aria-invalid={invalid?.[1] === "address" && invalidRow === i}
+                aria-describedby={invalidRow === i ? "payment-summary" : undefined}
+                onChange={(event) => setRow(i, { address: event.target.value })}
+              />
+            </label>
+            <label className="field salary">
+              <span className="label">Salary in ADA<span className="sr-only"> for employee {i + 1}</span></span>
+              <input
+                className="amount"
+                placeholder="ADA"
+                inputMode="decimal"
+                value={row.ada}
+                disabled={busy !== null}
+                aria-invalid={invalid?.[1] === "amount" && invalidRow === i}
+                aria-describedby={invalidRow === i ? "payment-summary" : undefined}
+                onChange={(event) => setRow(i, { ada: event.target.value })}
+              />
+            </label>
           </div>
         ))}
         <p className="actions">
-          <button className="link" onClick={() => setRows((current) => [...current, BLANK_ROW])}>
+          <button
+            className="link"
+            disabled={busy !== null}
+            onClick={() => setRows((current) => [...current, BLANK_ROW])}
+          >
             Add an employee
           </button>
           <button
             className="link"
+            disabled={busy !== null}
             onClick={() =>
               setRows((current) =>
                 current[0]?.address.trim() === ""
@@ -274,32 +295,55 @@ export const EmployerView = ({
         </p>
         <label className="field">
           <span className="label">Accrues over</span>
-          <select value={periodMs} onChange={(event) => setPeriodMs(Number(event.target.value))}>
+          <select
+            disabled={busy !== null}
+            value={periodMs}
+            onChange={(event) => setPeriodMs(Number(event.target.value))}
+          >
             {PERIOD_OPTIONS.map(({ label, ms }) => (
               <option key={ms} value={ms}>
-                {label}, starting a minute after the payment
+                {label}
               </option>
             ))}
           </select>
         </label>
-        {blocked && <p className="muted">{blocked}</p>}
-        <button onClick={() => void pay()} disabled={busy !== null || status === null || blocked !== null}>
+        <p className={payment?.error ? "error" : "summary"} id="payment-summary" aria-live="polite">
+          {status === null ? (
+            error ? "Refresh to load the payroll before paying." : "Waiting for the payroll rules."
+          ) : blocked ? (
+            blocked
+          ) : payment?.value ? (
+            <>
+              Lock <strong>{adaText(payment.value.reduce((sum, entry) => sum + entry.lovelace, 0n))} ADA</strong> across{" "}
+              {payment.value.length} {payment.value.length === 1 ? "payslip" : "payslips"} for {duration}.
+              Accrual starts one minute after payment. Network fees apply.
+            </>
+          ) : !payment ? (
+            "Add an address and a salary to pay. Accrual starts one minute after payment."
+          ) : invalid?.[1] === "address" ? (
+            `Enter a ${NETWORK} address for employee ${invalid[2]}.`
+          ) : invalid?.[1] === "amount" ? (
+            `Enter more than 0 and at most ${adaText(status.state.params.maxPerPayslip)} ADA for employee ${invalid[2]}. Use up to 6 decimal places.`
+          ) : (
+            payment.error
+          )}
+        </p>
+        <button onClick={() => void pay()} disabled={busy !== null || !payment?.value} aria-describedby="payment-summary">
           {busy?.key === "pay" ? busy.step : "Pay"}
         </button>
       </article>
 
       <h3>Periods paid from this browser</h3>
-      {periods.length === 0 && <p className="muted">No period paid from this browser yet.</p>}
+      {periods === null && !error && <Reading>Checking previous payments…</Reading>}
+      {periods?.length === 0 && <p className="muted">Your first payment from this browser will appear here.</p>}
       <div className="cards">
-        {periods.map(({ period, left }) => {
+        {periods?.map(({ period, left }) => {
           const total = period.employees.reduce((sum, e) => sum + BigInt(e.lovelace), 0n);
           return (
             <article className="card" key={period.txHash}>
               <header>
                 <span className="label">Period</span>
-                <a href={`${explorer}/transaction/${period.txHash}`} target="_blank" rel="noreferrer">
-                  <code>{period.txHash.slice(0, 16)}…</code>
-                </a>
+                <Transaction hash={period.txHash} compact />
               </header>
               <dl>
                 <dt>Paid</dt>
@@ -318,7 +362,8 @@ export const EmployerView = ({
                   <div className="recover" key={key}>
                     <span>
                       {formatAda(lovelaceOf(item.instance.output.amount))} ADA left, recoverable from{" "}
-                      {formatTime(item.datum.recoveryTime)}
+                      {formatTime(item.datum.recoveryTime)}.
+                      {isEmployer ? " Recover returns it to this wallet." : " Only the employer can recover it."}
                     </span>
                     <button
                       onClick={() => void recover(item)}

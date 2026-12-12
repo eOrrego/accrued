@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef } from "react";
+import { type CSSProperties, Fragment, useEffect, useRef } from "react";
 import { decimalsFor, wheelPositions, wholeDigitsFor } from "./wheels";
 
 type Props = {
@@ -35,13 +35,14 @@ export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", 
   value.current = valueAt;
 
   useEffect(() => {
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let animateIntro = rollIn && !motion.matches;
     const appeared = Date.now();
     const draw = () => {
       const now = Date.now();
-      const intro = rollIn && !still ? easeOut(Math.min(1, (now - appeared) / ROLL_IN_MS)) : 1;
+      const intro = animateIntro ? easeOut(Math.min(1, (now - appeared) / ROLL_IN_MS)) : 1;
       const lovelace = value.current(now) * intro;
-      wheelPositions(lovelace, whole, decimals, !still).forEach((position, i) => {
+      wheelPositions(lovelace, whole, decimals, !motion.matches).forEach((position, i) => {
         const strip = strips.current[i];
         if (!strip) return;
         strip.style.transform = `translateY(${(-position * 100) / DIGITS.length}%)`;
@@ -49,20 +50,42 @@ export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", 
         strip.style.opacity = leadingZero ? "0.3" : "1";
       });
     };
-    draw();
-    if (still) {
-      const timer = setInterval(draw, 1000);
-      return () => clearInterval(timer);
-    }
-    let frame = requestAnimationFrame(function tick() {
+    let frame: number;
+    let timer: number;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      clearInterval(timer);
+    };
+    const tick = () => {
       draw();
       frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
+    };
+    const start = () => {
+      stop();
+      if (motion.matches) {
+        animateIntro = false;
+        draw();
+        timer = window.setInterval(draw, 1000);
+      } else {
+        tick();
+      }
+    };
+    start();
+    motion.addEventListener("change", start);
+    return () => {
+      stop();
+      motion.removeEventListener("change", start);
+    };
   }, [whole, decimals, rollIn]);
 
+  // Reserve room for the decimal point as well as the wheel widths and gaps.
+  const widthInEm = (whole + decimals) * 0.81 + (decimals ? 0.5 : 0);
   return (
-    <span className={`meter meter-${size}`} aria-hidden="true">
+    <span
+      className={`meter meter-${size}`}
+      style={{ "--meter-width": widthInEm } as CSSProperties}
+      aria-hidden="true"
+    >
       {Array.from({ length: whole + decimals }, (_, i) => (
         <Fragment key={i}>
           {i === whole && <span className="meter-point">.</span>}
