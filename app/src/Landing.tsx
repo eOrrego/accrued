@@ -4,6 +4,7 @@ import { earnedAt, formatAda, type Schedule } from "./accrued";
 import { NETWORK } from "./chain";
 import { adaText } from "./employer";
 import { Meter } from "./Meter";
+import { PaymentFlow } from "./PaymentFlow";
 import { explorer, formatDay, REPOSITORY, useNow } from "./shared";
 import { exampleSchedule, readShowcase, SHOWCASE_PAY_TX, showcaseAt } from "./showcase";
 import { Ruler, Slip } from "./Slip";
@@ -158,6 +159,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
 
       <section className="band" id="how">
         <h2>How it works</h2>
+        <PaymentFlow />
         <ol className="steps">
           <li>
             <h3>The employer pays a period</h3>

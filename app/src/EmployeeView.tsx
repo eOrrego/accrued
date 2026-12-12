@@ -302,6 +302,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
               <p className="figure-label">To claim</p>
               <p className="figure">
                 <Meter
+                  rollIn
                   valueAt={(ms) => claimableAt(schedule, inInstance, ms)}
                   lovelacePerSecond={accruing ? (Number(total) * 1000) / (endTime - startTime) : 0}
                   maxLovelace={Number(total)}

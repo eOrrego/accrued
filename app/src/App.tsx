@@ -57,6 +57,20 @@ export const App = () => {
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const scroll = () => root.classList.toggle("scrolled", window.scrollY > 0);
+    const visibility = () => root.classList.toggle("hidden-tab", document.hidden);
+    scroll();
+    visibility();
+    window.addEventListener("scroll", scroll, { passive: true });
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("scroll", scroll);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+
   const activeTab = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {

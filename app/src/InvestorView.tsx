@@ -6,12 +6,12 @@ import {
   type PayrollProvider,
   type SettingsDeployment,
 } from "accrued-off-chain";
-import { accruedLovelace, formatAda, lovelaceOf } from "./accrued";
+import { accruedLovelace, formatAda, lovelaceOf, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { Reading, Receipt } from "./Feedback";
 import { buyBlocked, buyCost } from "./market";
 import { formatTime, useNow } from "./shared";
-import { Slip } from "./Slip";
+import { Ruler, Slip } from "./Slip";
 
 type Props = {
   wallet: Wallet;
@@ -123,6 +123,7 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
           const { listing, instance } = open;
           const left = instance === null ? 0n : lovelaceOf(instance.utxo.output.amount);
           const accrued = instance === null ? 0n : accruedLovelace(instance.datum, left, now);
+          const schedule = instance && scheduleOf(instance.datum);
           const cost = buyCost(listing.price, market.protocol);
           const own = listing.seller === walletAddress;
           const blocked = own ? null : buyBlocked(open, now, market.protocol);
@@ -179,6 +180,7 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
                 {formatAda(listing.price)}
                 <span className="figure-unit">ADA</span>
               </p>
+              {schedule && <Ruler schedule={schedule} now={now} />}
             </Slip>
           );
         })}
