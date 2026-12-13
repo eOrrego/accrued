@@ -31,7 +31,7 @@ The payslip above is real: the demo payroll paid 500 test ADA over 30 days on pr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-dark.webp">
-  <img src="docs/img/how-light.webp" alt="1. The employer pays a period: one transaction locks every salary in a vesting contract and mints a payslip for each employee. 2. The salary accrues every second: the contract releases it in proportion to the time that has passed, and what nobody claims goes back to the employer after the period. 3. The employee claims it, or sells it: whoever holds the payslip claims what has accrued, and selling it on the market pays the rest today, with 1% for the market." width="840">
+  <img src="docs/img/how-light.webp" alt="A payment flows from the employer to the vesting contract, the payslip and the market. 1. The employer pays a period: one transaction locks every salary in a vesting contract and mints a payslip for each employee. 2. The salary accrues every second: the contract releases it in proportion to the time that has passed, and what nobody claims goes back to the employer after the period. 3. The employee claims it, or sells it: whoever holds the payslip claims what has accrued, and selling it on the market pays the rest today, with 1% for the market." width="840">
 </picture>
 
 On-chain, a payroll is a Settings instance and each salary is a vesting instance, both from ContractsLibrary. accrued adds two validators: `payslip`, which pays a period and authorizes each claim, and `listing`, the market. After a period's claim window, the employer recovers what nobody claimed.
