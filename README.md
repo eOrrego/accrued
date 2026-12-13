@@ -3,7 +3,7 @@
 <p align="center">Earned wages on Cardano, paid as they accrue.</p>
 
 <p align="center">
-  <a href="https://accrued-demo.netlify.app">
+  <a href="https://accrued.plslab.dev">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.gif">
       <img src="docs/img/hero-light.gif" alt="accrued. Get paid every second. A payslip of the demo payroll on preprod, with its salary accruing second by second." width="840">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://accrued-demo.netlify.app"><b>Live demo</b></a> ·
+  <a href="https://accrued.plslab.dev"><b>Live demo</b></a> ·
   <a href="#try-it">Try it</a> ·
   <a href="#deployed-on-preprod">Deployed on preprod</a> ·
   <a href="#security">Security</a> ·
@@ -25,7 +25,7 @@
 
 An employer locks a pay period's salary in a ContractsLibrary vesting contract, and the employee withdraws what they have earned at any moment, second by second. The right to collect is a payslip token: whoever holds it collects, so an employee can sell the rest of a period to an investor at a discount and get the money today. The protocol earns a fee on every payslip sale.
 
-The payslip above is real: the demo payroll paid 500 test ADA over 30 days on preprod, and the [live demo](https://accrued-demo.netlify.app) reads it from the chain without a wallet.
+The payslip above is real: the demo payroll paid 500 test ADA over 30 days on preprod, and the [live demo](https://accrued.plslab.dev) reads it from the chain without a wallet.
 
 ## How it works
 
@@ -77,7 +77,7 @@ The employer creates a payroll, pays a period to a list of addresses and recover
 
 You need the Lace wallet with preprod selected in its network settings and a few test ADA from the Cardano testnet faucet. One wallet plays both the employer and the employee, and the whole cycle takes about ten minutes.
 
-Open the hosted demo at **[accrued-demo.netlify.app](https://accrued-demo.netlify.app)**, or run the app locally with [just](https://just.systems), Aiken v1.1.24 and Node.js 22 or later:
+Open the hosted demo at **[accrued.plslab.dev](https://accrued.plslab.dev)**, or run the app locally with [just](https://just.systems), Aiken v1.1.24 and Node.js 22 or later:
 
 ```bash
 git clone https://github.com/eOrrego/accrued && cd accrued
@@ -97,7 +97,7 @@ just -f app/Justfile dev    # http://localhost:5180
 |---|---|
 | Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 104 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
 | Innovation and real-world use | A salary is a token that can be claimed or sold: [How it works](#how-it-works), the [pitch](pitch.pdf), and the three ContractsLibrary explorations the [Roadmap](#roadmap) answers. |
-| Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued-demo.netlify.app) runs them. |
+| Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued.plslab.dev) runs them. |
 | Security | A review against 33 eUTxO vulnerability classes, seven invariants with their tests, a threat model and the known limits: [Security](#security). |
 | Tools | `cardano-init` scaffold, Aiken, MeshJS, Yaci DevKit, and the Settings and vesting contracts of ContractsLibrary: [Status](#status) and [DevEx feedback](#devex-feedback). |
 
@@ -109,7 +109,7 @@ just -f app/Justfile dev    # http://localhost:5180
 
 Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
 
-- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued-demo.netlify.app](https://accrued-demo.netlify.app). [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
+- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued.plslab.dev](https://accrued.plslab.dev). [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
 - Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
 - Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
 - Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
