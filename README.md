@@ -59,10 +59,12 @@ flowchart TB
 
 The employee sees each payslip accrue second by second, claims what has accrued and can sell the rest.
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/payslips-dark.webp">
-  <img src="docs/img/payslips-light.webp" alt="Your payslips: one payslip whose period ended, with 5.45 ADA to claim, and one accruing 500 ADA over 30 days, each with a Claim button." width="840">
+  <img src="docs/img/payslips-light.webp" alt="Your payslips: a payslip accruing 500 ADA over 30 days, on day 3 with 35.82 ADA to claim, with a Claim button and the option to sell the remainder." width="500">
 </picture>
+</p>
 
 The employer creates a payroll, pays a period to a list of addresses and recovers what nobody claimed.
 
