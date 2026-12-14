@@ -71,7 +71,7 @@ The employer creates a payroll, pays a period to a list of addresses and recover
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/payroll-dark.webp">
-  <img src="docs/img/payroll-light.webp" alt="A payroll seen by its employer: its parameters and the link for employees, the form to pay a period, and a period paid with 500 ADA that becomes recoverable after its claim window." width="620">
+  <img src="docs/img/payroll-light.webp" alt="A payroll seen by its employer: its parameters and the link for employees, the form to pay 5 ADA to one employee over 2 minutes, and a paid period whose unclaimed 5 ADA the employer can recover." width="620">
 </picture>
 </p>
 
