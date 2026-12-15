@@ -1,6 +1,6 @@
 <h1 align="center">accrued</h1>
 
-<p align="center">Earned wages on Cardano, paid as they accrue.</p>
+<p align="center"><b>Get paid every second.</b> Earned wages on Cardano, claimed as they accrue or sold to get the rest today.</p>
 
 <p align="center">
   <a href="https://accrued.plslab.dev">
@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://accrued.plslab.dev"><b>Live demo</b></a> ·
   <a href="#try-it">Try it</a> ·
+  <a href="#try-to-break-it">Try to break it</a> ·
   <a href="#deployed-on-preprod">Deployed on preprod</a> ·
   <a href="#security">Security</a> ·
   <a href="pitch.pdf">Pitch</a>
@@ -26,6 +27,8 @@
 An employer locks a pay period's salary in a ContractsLibrary vesting contract, and the employee withdraws what they have earned at any moment, second by second. The right to collect is a payslip token: whoever holds it collects, so an employee can sell the rest of a period to an investor at a discount and get the money today. The protocol earns a fee on every payslip sale.
 
 The payslip above is real: the demo payroll paid 500 test ADA over 30 days on preprod, and the [live demo](https://accrued.plslab.dev) reads it from the chain without a wallet.
+
+Early pay is a proven need. In 2022 about 10 million workers in the US used earned wage access to get over USD 31.9 billion before payday, from apps that front the money and wait for payday to get it back ([CFPB, July 2024](https://www.consumerfinance.gov/data-research/research-reports/data-spotlight-developments-in-the-paycheck-advance-market/)). With accrued nobody fronts the money: the salary is already locked when the payslip exists, so the worker sells the rest of the period instead of borrowing against it.
 
 ## How it works
 
@@ -93,11 +96,32 @@ just -f app/Justfile dev    # http://localhost:5180
 4. Click **Watch it accrue in Your payslips** and see both salaries accrue second by second. Claim the 5 ADA one with **Claim** and sign. Lace lists a new transaction about two minutes after it confirms, so click **Refresh** if a payslip is not there yet.
 5. When the period's claim window closes, two minutes after it ends, open your payroll in **Your payrolls** and click **Recover** on the 3 ADA left. The salary nobody claimed comes back to the employer.
 
+## Try to break it
+
+[Try to break it](https://accrued.plslab.dev/#break-it) attacks the demo payroll on preprod from the browser, with no wallet. For each attack the page builds the forbidden transaction, runs the on-chain scripts on it, and shows the rule that rejects it. Nothing is signed or sent.
+
+| Attack | Rejected by | Aiken test |
+|---|---|---|
+| Claim a salary without holding its payslip | W2 | `rejects_claim_without_payslip` |
+| Show the payslip as a reference input instead of spending it | W2 | `rejects_payslip_as_reference_input` |
+| Claim a salary with the payslip of another salary | W2 | `rejects_payslip_of_other_instance` |
+| Deregister the payslip credential to take its 2 ADA deposit | R2 | `rejects_deregistration` |
+
+Each attack has a control: the honest claim, with the payslip, evaluates through the same path, so a rejection comes from the script and not from the page.
+
 ## Where to look
+
+A five-minute path, with no wallet:
+
+1. Open the [live demo](https://accrued.plslab.dev): the demo payslip accrues second by second, read from preprod.
+2. Open [Try to break it](https://accrued.plslab.dev/#break-it) and run the four attacks against that payroll.
+3. Read the [pitch](pitch.pdf): the market, the fee and the path to a first payroll, in twelve slides.
+4. Check [`docs/preprod.md`](docs/preprod.md): one preprod transaction for each step of the cycle.
+5. Read [Security](#security): the invariants, the tests that enforce them and the known limits.
 
 | Judging criterion | In this repository |
 |---|---|
-| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 104 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
+| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 112 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
 | Innovation and real-world use | A salary is a token that can be claimed or sold: [How it works](#how-it-works), the [pitch](pitch.pdf), and the three ContractsLibrary explorations the [Roadmap](#roadmap) answers. |
 | Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued.plslab.dev) runs them. |
 | Security | A review against 33 eUTxO vulnerability classes, seven invariants with their tests, a threat model and the known limits: [Security](#security). |
@@ -198,6 +222,7 @@ Next:
 - Close the known limits on-chain: pay the listing's ADA back to the seller in M1, and anchor the claim window to the transaction's validity range in P6.
 - A buyer window of days and a multi-signature employer, for real salaries.
 - Payments larger than one transaction, split into batches of the measured maximum.
+- Salaries in stablecoins, so a worker is not exposed to the price of ADA.
 - An audit before mainnet, together with the audit of ContractsLibrary.
 
 ## DevEx feedback
