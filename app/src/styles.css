@@ -197,8 +197,21 @@ code {
   text-decoration: none;
 }
 
-.top-links a:hover {
+.top-links a:hover,
+.top-links a[aria-current="page"] {
   color: var(--ink);
+}
+
+.evaluator {
+  margin: 0;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
 }
 
 /* Buttons */

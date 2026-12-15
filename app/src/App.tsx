@@ -11,6 +11,7 @@ import {
   walletAddress,
   walletOnNetwork,
 } from "./chain";
+import { BreakIt } from "./BreakIt";
 import { EmployeeView } from "./EmployeeView";
 import { EmployerView } from "./EmployerView";
 import { CopyButton } from "./Feedback";
@@ -45,6 +46,9 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]["id"];
 
+/** The hash of the view where a visitor tries forbidden transactions, with or without a wallet. */
+const BREAK_IT = "#break-it";
+
 export const App = () => {
   const provider = useMemo(createProvider, []);
   const opened = useMemo(openPayrolls, []);
@@ -56,6 +60,18 @@ export const App = () => {
   const [address, setAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [breakIt, setBreakIt] = useState(() => window.location.hash === BREAK_IT);
+
+  useEffect(() => {
+    const route = () => setBreakIt(window.location.hash === BREAK_IT);
+    window.addEventListener("hashchange", route);
+    return () => window.removeEventListener("hashchange", route);
+  }, []);
+
+  useEffect(() => {
+    // A hash that names a section of the other view scrolls to it once that view renders.
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, [breakIt]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -116,6 +132,9 @@ export const App = () => {
         <span className="network">{NETWORK}</span>
         <nav className="top-links">
           {wallet === null && <a href="#how">How it works</a>}
+          <a href={BREAK_IT} aria-current={breakIt ? "page" : undefined}>
+            Try to break it
+          </a>
           <a href={REPOSITORY} target="_blank" rel="noreferrer">
             GitHub
           </a>
@@ -138,7 +157,14 @@ export const App = () => {
 
       {opened.error && <p className="error" role="alert">{opened.error}</p>}
 
-      {wallet === null || address === null ? (
+      {breakIt ? (
+        <>
+          <a className="quiet" href="#">
+            Back to the app
+          </a>
+          <BreakIt provider={provider} demo={demo} />
+        </>
+      ) : wallet === null || address === null ? (
         <Landing
           provider={provider}
           wallets={wallets}

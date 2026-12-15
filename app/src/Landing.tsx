@@ -220,6 +220,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
         <p>
           <a href={REPOSITORY}>Source on GitHub</a>
           <a href={`${REPOSITORY}#security`}>Security and known limits</a>
+          <a href="#break-it">Try to break it</a>
         </p>
       </footer>
     </>
