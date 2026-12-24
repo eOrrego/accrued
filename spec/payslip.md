@@ -5,7 +5,7 @@
 An **employer** runs a **payroll**: a Settings instance of the
 [contracts-library](https://github.com/input-output-hk/contracts-library) that
 holds the payroll parameters, plus the `payslip` validator applied to that
-Settings instance and to the employer's key.
+Settings instance and to the employer, who is the holder of one key or a team.
 
 Paying a period takes one transaction. For each **employee** it creates a
 linear vesting lock of the contracts-library, which holds that employee's
@@ -52,7 +52,7 @@ change is visible for `apply_delay` before it takes effect.
 ## Validator `payslip`
 
 Parameters, in order: `settings_policy: PolicyId`, `settings_token_name:
-AssetName`, `vesting_hash: ScriptHash` and `employer: VerificationKeyHash`. Its
+AssetName`, `vesting_hash: ScriptHash` and `employer: Credential`. Its
 hash is both the payslip policy id and the beneficiary credential of every
 instance it pays.
 
@@ -67,9 +67,9 @@ lock_ix: Int, slip_ix: Int }`, or `Burn`.
 |------|-----------|
 | P1  | The Settings UTxO is a reference input holding the Settings NFT, and its `current` value decodes as `ProtocolSettings`. |
 | P2  | `params.paused` is `False`. |
-| P3  | The transaction is signed by `employer`. |
+| P3  | `employer` approves the transaction: a key signs it, and a script withdraws zero in it. |
 | P4  | Each `lock_ix` is an output with payment credential `Script(vesting_hash)`, stake credential `Script(payslip_name)` of that slip's payslip, an inline `VestingDatum` and no reference script. |
-| P5  | In that datum, `locker` is `VerificationKey(employer)` and `beneficiary` is `Script(own policy)`. |
+| P5  | In that datum, `locker` is `employer` and `beneficiary` is `Script(own policy)`. |
 | P6  | The upper bound of the validity interval is finite, `start_time < end_time`, `min_claim_window > 0`, and `recovery_time >= max(end_time, upper bound) + min_claim_window`. |
 | P7  | The vesting bundle is a single entry of the pay asset with `0 < total <= max_per_payslip`. The output holds at least `total` of the pay asset and no other token. |
 | P8  | Each `slip_ix` is an output that pays exactly one payslip with its name to an address whose payment credential is a verification key. |
@@ -110,10 +110,29 @@ is ignored by W1 and W2: the vesting validator rejects it anyway.
 The credential is registered once per payroll, in the transaction that
 launches its Settings instance.
 
+## Employer
+
+`employer` is the same credential everywhere: P3 asks it to approve each
+payment, P5 makes it the `locker` that recovers each instance, and the
+launch of the payroll makes it the Settings credential that proposes and
+applies changes.
+
+A team is a native script, `atLeast required` of the keys of its members. It
+approves with a zero withdrawal, which the ledger accepts only with that many
+of their signatures, so paying, pausing and recovering all need them. The
+ledger checks withdrawals before certificates, so the credential of a team is
+registered in an earlier transaction than its first approval.
+
+The off-chain code names the members who approve as required signers. A member
+reads the transaction before signing it, and `readApproval` refuses one that
+does anything besides a single action of the payroll, or that spends from the
+wallet of the member.
+
 ## Transactions
 
-| Transaction       | Signed by | What it does |
-|-------------------|-----------|--------------|
+| Transaction       | Approved by | What it does |
+|-------------------|-------------|--------------|
+| Register a team   | Anyone    | Registers the stake credential of a team, once and before its first payroll. |
 | Launch a payroll  | Employer  | Launches the Settings instance with the parameters and registers the `payslip` stake credential. |
 | Pay a period      | Employer  | Spends `seed`, reads Settings as a reference input, and creates one instance and one payslip per employee. |
 | Withdraw          | Holder    | Spends the instance with the vesting `Claim`, spends the input that holds the payslip, and withdraws zero from `payslip`. |
@@ -146,7 +165,8 @@ CBOR tag of a constructor.
   They do not compare it with the Settings values, which can change after a
   payment.
 - The locked ADA is not delegated.
-- The employer is a single key.
+- The members of a team, and how many of them approve, never change. A team that
+  changes launches another payroll.
 - A holder who claims part of a salary in a token builds the output that
   returns the rest. The contract fixes the salary left in it and not its
   lovelace, so a holder can take the lovelace above the ledger's minimum

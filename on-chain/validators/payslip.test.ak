@@ -1,7 +1,7 @@
 use aiken/collection/list
 use aiken/fuzz
 use aiken/interval
-use cardano/address.{Address, Inline, Script, VerificationKey}
+use cardano/address.{Address, Credential, Inline, Script, VerificationKey}
 use cardano/assets
 use cardano/certificate.{
   DelegateBlockProduction, DelegateCredential, RegisterCredential,
@@ -18,15 +18,19 @@ use payslip_fixtures.{
   claim_scenario, employer, end_time, holder_input, input, instance_input,
   lock_output, name_of, own_credential, own_policy, paid_from, pay_redeemer,
   pay_scenario, pay_scenario_n, recovery_time, ref, salary, seed, slip_output,
-  usd_lock_output, usd_pay_scenario_n, usd_vesting_datum, vesting_datum,
-  vesting_hash,
+  team, team_pay_scenario, usd_lock_output, usd_pay_scenario_n,
+  usd_vesting_datum, vesting_datum, vesting_hash,
 }
 use payslip_types.{Burn, Pay, PayslipRedeemer, Slip, payslip_name}
 use protocol_settings.{PayrollParams}
 
 // --- Runners -----------------------------------------------------------------
 
-fn run_mint(redeemer: PayslipRedeemer, tx: Transaction) -> Bool {
+fn run_mint_of(
+  employer: Credential,
+  redeemer: PayslipRedeemer,
+  tx: Transaction,
+) -> Bool {
   payslip.payslip.mint(
     helpers.test_settings_policy,
     helpers.test_settings_token_name,
@@ -38,8 +42,16 @@ fn run_mint(redeemer: PayslipRedeemer, tx: Transaction) -> Bool {
   )
 }
 
+fn run_mint(redeemer: PayslipRedeemer, tx: Transaction) -> Bool {
+  run_mint_of(VerificationKey(employer), redeemer, tx)
+}
+
 fn run_pay(tx: Transaction) -> Bool {
   run_mint(pay_redeemer(1), tx)
+}
+
+fn run_team_pay(tx: Transaction) -> Bool {
+  run_mint_of(team, pay_redeemer(1), tx)
 }
 
 fn run_claim(tx: Transaction) -> Bool {
@@ -47,7 +59,7 @@ fn run_claim(tx: Transaction) -> Bool {
     helpers.test_settings_policy,
     helpers.test_settings_token_name,
     vesting_hash,
-    employer,
+    VerificationKey(employer),
     Void,
     own_credential(),
     tx,
@@ -59,7 +71,7 @@ fn run_publish(certificate: certificate.Certificate) -> Bool {
     helpers.test_settings_policy,
     helpers.test_settings_token_name,
     vesting_hash,
-    employer,
+    VerificationKey(employer),
     Void,
     certificate,
     placeholder,
@@ -135,6 +147,64 @@ test rejects_when_paused() fail {
 
 test rejects_without_employer_signature() fail {
   run_pay(Transaction { ..pay_scenario(), extra_signatories: [] })
+}
+
+// A payroll whose employer is a script, as the native script of a team.
+
+test team_pays_with_its_withdrawal() {
+  run_team_pay(team_pay_scenario())
+}
+
+test rejects_team_without_its_withdrawal() fail {
+  run_team_pay(Transaction { ..team_pay_scenario(), withdrawals: [] })
+}
+
+test rejects_team_with_the_withdrawal_of_another_script() fail {
+  run_team_pay(
+    Transaction {
+      ..team_pay_scenario(),
+      withdrawals: [Pair(own_credential(), 0)],
+    },
+  )
+}
+
+// The signature of a key whose hash equals the script's does not approve.
+test rejects_team_with_a_signature_only() fail {
+  expect Script(hash) = team
+  run_team_pay(
+    Transaction {
+      ..team_pay_scenario(),
+      withdrawals: [],
+      extra_signatories: [hash],
+    },
+  )
+}
+
+// The withdrawal of a stake key whose hash equals the script's does not approve.
+test rejects_team_with_the_withdrawal_of_a_key() fail {
+  expect Script(hash) = team
+  run_team_pay(
+    Transaction {
+      ..team_pay_scenario(),
+      withdrawals: [Pair(VerificationKey(hash), 0)],
+    },
+  )
+}
+
+test rejects_team_lock_owned_by_one_member() fail {
+  run_team_pay(
+    Transaction {
+      ..team_pay_scenario(),
+      outputs: pay_scenario().outputs,
+      extra_signatories: [employer],
+    },
+  )
+}
+
+test rejects_key_lock_owned_by_the_script_of_the_same_hash() fail {
+  run_pay(
+    pay_with_datum(VestingDatum { ..vesting_datum(), locker: Script(employer) }),
+  )
 }
 
 test rejects_lock_at_other_script() fail {

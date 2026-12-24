@@ -1,12 +1,13 @@
 use aiken/collection/dict.{Dict}
 use aiken/collection/list
-use aiken/crypto.{ScriptHash, VerificationKeyHash}
+use aiken/crypto.{ScriptHash}
 use aiken/interval.{Finite}
 use aiken/math
 use cardano/address.{Credential, Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, ada_policy_id}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{Datum, InlineDatum, Output, Transaction}
+use contracts_library/authorization.{is_authorized}
 use contracts_library/vesting/types.{VestedAsset, VestingDatum}
 use contracts_library/withdraw_zero.{accept_registration}
 use payslip_types.{Burn, Pay, PayslipRedeemer, Slip, payslip_name}
@@ -20,13 +21,16 @@ use protocol_settings.{PayrollParams, ProtocolSettings}
 // for the holder of each claimed instance's payslip. `publish` lets the
 // credential be registered once and never deregistered.
 //
+// `employer` is a key or a script. A key approves with its signature and a
+// script with a zero withdrawal, so a native script makes a team the employer.
+//
 // The rules are numbered as in spec/payslip.md.
 
 validator payslip(
   settings_policy: PolicyId,
   settings_token_name: AssetName,
   vesting_hash: ScriptHash,
-  employer: VerificationKeyHash,
+  employer: Credential,
 ) {
   mint(redeemer: PayslipRedeemer, own_policy: PolicyId, tx: Transaction) {
     when redeemer is {
@@ -40,7 +44,7 @@ validator payslip(
         // P2
         expect !params.paused
         // P3
-        expect list.has(tx.extra_signatories, employer)
+        expect is_authorized(employer, tx.extra_signatories, tx.withdrawals)
         // P10
         expect list.any(tx.inputs, fn(input) { input.output_reference == seed })
         // P6: the payment has a last valid moment.
@@ -134,7 +138,7 @@ fn valid_lock(
   params: PayrollParams,
   upper: Int,
   vesting_hash: ScriptHash,
-  employer: VerificationKeyHash,
+  employer: Credential,
   own_policy: PolicyId,
 ) -> Bool {
   let Output { address, value, datum, reference_script } = output
@@ -155,7 +159,7 @@ fn valid_lock(
       }
     = vesting
   // P5
-  expect locker == VerificationKey(employer)
+  expect locker == employer
   expect beneficiary == Script(own_policy)
   // P6
   expect start_time < end_time && params.min_claim_window > 0

@@ -13,6 +13,10 @@ use payslip_types.{Pay, PayslipRedeemer, Slip, payslip_name}
 
 pub const employer = #"e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
 
+/// The employer of a payroll that a team runs: the script of the team.
+pub const team: Credential =
+  Script(#"e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7")
+
 pub const employee = #"d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
 
 pub const vesting_hash =
@@ -177,6 +181,18 @@ pub fn pay_scenario_n(n: Int) -> Transaction {
 /// A valid transaction that pays one period to one employee.
 pub fn pay_scenario() -> Transaction {
   pay_scenario_n(1)
+}
+
+/// A valid transaction that pays one period to one employee of the payroll of
+/// `team`, which approves with a zero withdrawal.
+pub fn team_pay_scenario() -> Transaction {
+  let datum = VestingDatum { ..vesting_datum(), locker: team }
+  Transaction {
+    ..pay_scenario(),
+    outputs: [slip_output(name_of(0)), lock_output(name_of(0), datum)],
+    withdrawals: [Pair(team, 0)],
+    extra_signatories: [],
+  }
 }
 
 fn usd_pay_outputs(from: Int, n: Int) -> List<Output> {
