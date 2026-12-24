@@ -388,3 +388,7 @@ CARDANO_NETWORK=preprod
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. On a public network the off-chain component uses [Koios](https://koios.rest) with no key, or a [Demeter](https://demeter.run) API key for that network when `DEMETER_API_KEY` is set. Put the key in `off-chain/.env.local`, which git ignores, never in the committed `.env`.
 
 </details>
+
+## License
+
+accrued is under the [Apache License 2.0](LICENSE).
