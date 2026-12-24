@@ -38,8 +38,13 @@ recovers whatever was not withdrawn.
 | Field              | Meaning                                                               |
 |--------------------|-----------------------------------------------------------------------|
 | `paused`           | While `True`, no period can be paid. Locked salaries are unaffected.  |
-| `max_per_payslip`  | The most lovelace one payslip may lock.                               |
-| `min_claim_window` | The minimum milliseconds between a period's `end_time` and its `recovery_time`. |
+| `max_per_payslip`  | The most one payslip may lock, in the smallest unit of the pay asset. |
+| `min_claim_window` | The minimum milliseconds to claim a salary, from the later of the period's `end_time` and the payment, until its `recovery_time`. |
+| `pay_policy`       | The policy id of the pay asset, empty for ADA.                        |
+| `pay_name`         | The asset name of the pay asset, empty for ADA.                       |
+
+A payroll pays every salary in one asset, the pay asset: ADA or one native
+token, such as a stablecoin. `max_per_payslip` is an amount of that asset.
 
 The parameters change through the Settings `Propose` and `Apply` actions, so a
 change is visible for `apply_delay` before it takes effect.
@@ -65,11 +70,19 @@ lock_ix: Int, slip_ix: Int }`, or `Burn`.
 | P3  | The transaction is signed by `employer`. |
 | P4  | Each `lock_ix` is an output with payment credential `Script(vesting_hash)`, stake credential `Script(payslip_name)` of that slip's payslip, an inline `VestingDatum` and no reference script. |
 | P5  | In that datum, `locker` is `VerificationKey(employer)` and `beneficiary` is `Script(own policy)`. |
-| P6  | `start_time < end_time < recovery_time` and `recovery_time >= end_time + min_claim_window`. |
-| P7  | The vesting bundle is a single ADA entry with `0 < total <= max_per_payslip`. The output holds only ADA, with at least `total` lovelace. |
+| P6  | The upper bound of the validity interval is finite, `start_time < end_time < recovery_time`, and `recovery_time >= max(end_time, upper bound) + min_claim_window`. |
+| P7  | The vesting bundle is a single entry of the pay asset with `0 < total <= max_per_payslip`. The output holds at least `total` of the pay asset and no other token. |
 | P8  | Each `slip_ix` is an output that pays exactly one payslip with its name to an address whose payment credential is a verification key. |
 | P9  | The transaction mints exactly one payslip per slip under the own policy, with no repeated `lock_ix` or `slip_ix`. |
 | P10 | `seed` is an input spent by the transaction. |
+
+P6 counts the window from the payment when the period has already ended, so a
+payment never locks a salary that is recoverable, or about to be.
+
+A lock in a token also holds the lovelace the ledger asks of every output. The
+datum does not name it, so P7 does not bound it. The off-chain code puts 2.15 ADA
+in each lock, and that lovelace goes to whoever takes the last of the salary:
+the holder with the final claim, or the employer with the recovery.
 
 `Burn` accepts any transaction where every quantity under the own policy is
 negative. Burning a payslip whose instance still holds funds leaves them
@@ -131,9 +144,12 @@ CBOR tag of a constructor.
   instance against P4 to P7 and ignore the rest.
 - The locked ADA is not delegated.
 - The employer is a single key.
-- P6 bounds the length of the claim window, not its position in time. An
-  employer can pay a period whose `recovery_time` has passed and recover it at
-  once. A buyer of the payslip is covered by M4 of [listing.md](listing.md).
+- A holder who claims part of a salary in a token builds the output that
+  returns the rest. The contract fixes the salary left in it and not its
+  lovelace, so a holder can take the lovelace above the ledger's minimum
+  before the end.
+- The issuer of the pay asset is trusted. A token whose issuer can freeze or
+  reissue it carries that risk into the salary.
 - `withdraw` also accepts a transaction without inputs under W1. Only a
   contract that names `Script(own hash)` as its authorizer for something other
   than a vesting `Claim` relies on it, and the payroll has none.

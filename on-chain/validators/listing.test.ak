@@ -6,16 +6,19 @@ use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets
 use cardano/transaction.{DatumHash, InlineDatum, Input, Output, Transaction}
 use contracts_library/vesting/types.{VestedAsset, VestingDatum}
+use helpers.{usd_name, usd_policy}
 use listing
 use listing_fixtures.{
   buy_scenario, buy_scenario_with, buyer_window, deadline, fee_bps,
-  listing_datum, listing_output, listing_ref, other_script_credential, payment,
-  price, seller, seller_stake, treasury, withdraw_scenario,
+  listing_datum, listing_lovelace, listing_output, listing_ref,
+  other_script_credential, payment, price, seller, seller_payment, seller_stake,
+  treasury, usd_buy_scenario, usd_listing_datum, usd_payment, withdraw_scenario,
 }
 use listing_types.{Buy, Listing, ListingRedeemer, Withdraw, fee}
 use payslip_fixtures.{
   employee, end_time, input, instance_address, key_address, lock_output, name_of,
-  own_policy, ref, start_time, vesting_datum, vesting_hash,
+  own_policy, ref, start_time, usd_lock_output, usd_vesting_datum, vesting_datum,
+  vesting_hash,
 }
 
 // --- Runners -----------------------------------------------------------------
@@ -122,9 +125,21 @@ test buy_accepts_full_fee() {
 test rejects_underpaid_seller() fail {
   run_buy(
     buy_scenario()
+      |> with_output(0, seller_payment(price - fee(price, fee_bps) - 1)),
+  )
+}
+
+// The seller gets the price and one lovelace less than the listing holds.
+test rejects_seller_without_listing_ada() fail {
+  run_buy(
+    buy_scenario()
       |> with_output(
           0,
-          payment(seller(), price - fee(price, fee_bps) - 1, listing_ref()),
+          payment(
+            seller(),
+            price - fee(price, fee_bps) + listing_lovelace - 1,
+            listing_ref(),
+          ),
         ),
   )
 }
@@ -160,7 +175,10 @@ test rejects_seller_paid_at_other_stake() fail {
     buy_scenario()
       |> with_output(
           0,
-          payment(elsewhere, price - fee(price, fee_bps), listing_ref()),
+          Output {
+            ..seller_payment(price - fee(price, fee_bps)),
+            address: elsewhere,
+          },
         ),
   )
 }
@@ -168,7 +186,13 @@ test rejects_seller_paid_at_other_stake() fail {
 test rejects_seller_paid_without_tag() fail {
   run_buy(
     buy_scenario()
-      |> with_output(0, payment(seller(), price - fee(price, fee_bps), ref(5))),
+      |> with_output(
+          0,
+          Output {
+            ..seller_payment(price - fee(price, fee_bps)),
+            datum: InlineDatum(ref(5)),
+          },
+        ),
   )
 }
 
@@ -341,6 +365,18 @@ test rejects_instance_with_zero_total() fail {
   )
 }
 
+// The smallest price that a total of one unit can back.
+test buy_accepts_lowest_total() {
+  let datum = VestingDatum {
+    ..vesting_datum(),
+    vesting: [VestedAsset { policy: "", name: "", total: 1 }],
+  }
+  run_buy_listing(
+    Listing { ..listing_datum(), price: 1 },
+    with_instance(instance_with_datum(datum)),
+  )
+}
+
 test rejects_instance_with_start_after_end() fail {
   run_buy(
     with_instance(
@@ -388,9 +424,194 @@ test rejects_recovery_inside_window_after_end() fail {
   )
 }
 
+test buy_accepts_price_equal_to_instance() {
+  let o = lock_output(name_of(0), vesting_datum())
+  run_buy(with_instance(Output { ..o, value: assets.from_lovelace(price) }))
+}
+
 test rejects_price_over_instance() fail {
   let o = lock_output(name_of(0), vesting_datum())
   run_buy(with_instance(Output { ..o, value: assets.from_lovelace(price - 1) }))
+}
+
+// --- Buy with a price in a token ----------------------------------------------
+
+test buy_accepts_token_price() {
+  run_buy_listing(usd_listing_datum(), usd_buy_scenario())
+}
+
+test rejects_underpaid_token_price() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(
+          0,
+          usd_payment(
+            seller(),
+            price - fee(price, fee_bps) - 1,
+            listing_lovelace,
+          ),
+        ),
+  )
+}
+
+test rejects_token_price_without_listing_ada() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(
+          0,
+          usd_payment(
+            seller(),
+            price - fee(price, fee_bps),
+            listing_lovelace - 1,
+          ),
+        ),
+  )
+}
+
+// The seller asks for the stablecoin and gets the same number of lovelace.
+test rejects_price_paid_in_other_asset() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(0, seller_payment(price - fee(price, fee_bps))),
+  )
+}
+
+test rejects_price_paid_with_fake_token() fail {
+  let paid = seller_payment(0)
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(
+          0,
+          Output {
+            ..paid,
+            value: paid.value
+              |> assets.add(
+                  #"51515151515151515151515151515151515151515151515151515151",
+                  usd_name,
+                  price - fee(price, fee_bps),
+                ),
+          },
+        ),
+  )
+}
+
+test rejects_token_fee_paid_in_other_asset() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(
+          1,
+          payment(treasury(), fee(price, fee_bps) + 1_200_000, listing_ref()),
+        ),
+  )
+}
+
+test rejects_underpaid_token_fee() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    usd_buy_scenario()
+      |> with_output(
+          1,
+          usd_payment(treasury(), fee(price, fee_bps) - 1, 1_200_000),
+        ),
+  )
+}
+
+// The price is in ADA and the instance pays in a token that anybody can mint
+// under a name of their choice.
+test rejects_instance_in_other_asset() fail {
+  run_buy(
+    Transaction {
+      ..buy_scenario(),
+      reference_inputs: [
+        input(ref(2), usd_lock_output(name_of(0), usd_vesting_datum())),
+      ],
+    },
+  )
+}
+
+/// Buys the listing priced in the stablecoin with an instance that pays in the
+/// token of `policy` and `name`.
+fn buy_with_instance_in(policy: ByteArray, name: ByteArray) -> Bool {
+  let datum = VestingDatum {
+    ..usd_vesting_datum(),
+    vesting: [VestedAsset { policy, name, total: price }],
+  }
+  let output = Output {
+    ..usd_lock_output(name_of(0), datum),
+    value: assets.from_lovelace(2_000_000) |> assets.add(policy, name, price),
+  }
+  run_buy_listing(
+    usd_listing_datum(),
+    Transaction {
+      ..usd_buy_scenario(),
+      reference_inputs: [input(ref(2), output)],
+    },
+  )
+}
+
+test buy_accepts_instance_in_price_asset() {
+  buy_with_instance_in(usd_policy, usd_name)
+}
+
+test rejects_instance_with_same_name_other_policy() fail {
+  buy_with_instance_in(own_policy, usd_name)
+}
+
+test rejects_instance_with_same_policy_other_name() fail {
+  buy_with_instance_in(usd_policy, "other")
+}
+
+// The price is in the stablecoin and the instance pays in ADA.
+test rejects_ada_instance_for_token_price() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    Transaction {
+      ..usd_buy_scenario(),
+      reference_inputs: buy_scenario().reference_inputs,
+    },
+  )
+}
+
+test rejects_token_instance_below_price() fail {
+  run_buy_listing(
+    usd_listing_datum(),
+    Transaction {
+      ..usd_buy_scenario(),
+      reference_inputs: [
+        input(
+          ref(2),
+          Output {
+            ..usd_lock_output(name_of(0), usd_vesting_datum()),
+            value: assets.from_lovelace(price)
+              |> assets.add(usd_policy, usd_name, price - 1),
+          },
+        ),
+      ],
+    },
+  )
+}
+
+// --- Buy: the fee ------------------------------------------------------------
+
+test fee_is_one_percent_rounded_down() {
+  and {
+    fee(price, fee_bps) == 400_000,
+    fee(199, fee_bps) == 1,
+    fee(99, fee_bps) == 0,
+  }
+}
+
+// A price of 100 leaves a fee of one unit, which the treasury still gets.
+test rejects_unpaid_fee_of_one_unit() fail {
+  run_buy_listing(
+    Listing { ..listing_datum(), price: 100 },
+    buy_scenario() |> without_output(1),
+  )
 }
 
 test rejects_unpaid_fee() fail {
@@ -428,8 +649,22 @@ test rejects_fee_without_tag() fail {
 test rejects_one_output_for_seller_and_treasury() fail {
   let tx = buy_scenario()
     |> without_output(1)
-    |> with_output(0, payment(seller(), price, listing_ref()))
+    |> with_output(0, seller_payment(price))
   run(seller(), fee_bps, Buy, tx)
+}
+
+// The same, with that output after one that pays nobody.
+test rejects_one_later_output_for_seller_and_treasury() fail {
+  let tx = buy_scenario()
+  run(
+    seller(),
+    fee_bps,
+    Buy,
+    Transaction {
+      ..tx,
+      outputs: [listing_fixtures.bought_output(), seller_payment(price)],
+    },
+  )
 }
 
 test accepts_two_outputs_when_treasury_is_seller() {
@@ -445,7 +680,7 @@ test rejects_fee_bps_over_range() fail {
 
 test rejects_fee_bps_under_range() fail {
   let tx = buy_scenario_with(0)
-    |> with_output(0, payment(seller(), price - fee(price, -1), listing_ref()))
+    |> with_output(0, seller_payment(price - fee(price, -1)))
   run(treasury(), -1, Buy, tx)
 }
 
@@ -492,11 +727,38 @@ test prop_fee_split_is_exact(
   f >= 0 && f <= p
 }
 
+/// Buys a listing priced at `p` units of the stablecoin that pays the seller
+/// `less` units under the exact split.
+fn run_token_split(p: Int, less: Int) -> Bool {
+  let fee = fee(p, fee_bps)
+  run_buy_listing(
+    Listing { ..usd_listing_datum(), price: p },
+    usd_buy_scenario()
+      |> with_output(0, usd_payment(seller(), p - fee - less, listing_lovelace))
+      |> with_output(1, usd_payment(treasury(), fee, 1_200_000)),
+  )
+}
+
+test prop_token_price_split_is_accepted(p via fuzz.int_between(1, 50_000_000)) {
+  run_token_split(p, 0)
+}
+
+test prop_token_price_one_unit_short_is_rejected(
+  p via fuzz.int_between(1, 50_000_000),
+) fail {
+  run_token_split(p, 1)
+}
+
 // --- Encoding shared with the off-chain --------------------------------------
 
-// off-chain/src/listing.test.ts checks the same bytes for listingDatumToData.
+// off-chain/src/listing.test.ts checks the same bytes for listingDatumToData,
+// with a price in ADA and with a price in the stablecoin.
 test listing_datum_cbor_matches_off_chain() {
-  cbor.serialise(listing_datum()) == #"d8799fd8799fd8799f581cd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0ffd8799fd8799fd8799f581c60606060606060606060606060606060606060606060606060606060ffffffff581c59597c349433a61ea3ee5605a863860564e6c7fa6b03e727b6b839e21a02625a001b0000018bcfe73cc0ff"
+  cbor.serialise(listing_datum()) == #"d8799fd8799fd8799f581cd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0ffd8799fd8799fd8799f581c60606060606060606060606060606060606060606060606060606060ffffffff581c59597c349433a61ea3ee5605a863860564e6c7fa6b03e727b6b839e21a02625a001b0000018bcfe73cc04040ff"
+}
+
+test usd_listing_datum_cbor_matches_off_chain() {
+  cbor.serialise(usd_listing_datum()) == #"d8799fd8799fd8799f581cd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0ffd8799fd8799fd8799f581c60606060606060606060606060606060606060606060606060606060ffffffff581c59597c349433a61ea3ee5605a863860564e6c7fa6b03e727b6b839e21a02625a001b0000018bcfe73cc0581c5050505050505050505050505050505050505050505050505050505045745553444dff"
 }
 
 // off-chain/src/listing.test.ts checks the same bytes for the tag of a buy.

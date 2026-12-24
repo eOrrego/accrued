@@ -25,13 +25,17 @@ pub type ProtocolSettings {
 }
 
 /// The parameters an employer sets for a payroll. While `paused` is `True`,
-/// no new pay period can be paid. `max_per_payslip` caps the lovelace locked
-/// for one payslip, and `min_claim_window` is the minimum number of
-/// milliseconds between a period's `end_time` and its `recovery_time`.
+/// no new pay period can be paid. `max_per_payslip` caps the salary locked for
+/// one payslip, in the smallest unit of the pay asset. `min_claim_window` is
+/// the minimum number of milliseconds between the later of a period's
+/// `end_time` and its payment, and the period's `recovery_time`. `pay_policy`
+/// and `pay_name` are the asset that salaries are paid in, both empty for ADA.
 pub type PayrollParams {
   paused: Bool,
   max_per_payslip: Int,
   min_claim_window: Int,
+  pay_policy: PolicyId,
+  pay_name: AssetName,
 }
 
 /// Read the settings from the transaction's reference input that holds the

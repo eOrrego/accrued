@@ -3,7 +3,7 @@ use aiken/crypto.{ScriptHash}
 use aiken/interval.{Finite}
 use aiken/math
 use cardano/address.{Address, Inline, Script}
-use cardano/assets.{AssetName, PolicyId, ada_asset_name, ada_policy_id}
+use cardano/assets.{AssetName, PolicyId, ada_policy_id}
 use cardano/transaction.{
   Datum, InlineDatum, Output, OutputReference, Transaction, find_input,
 }
@@ -31,7 +31,16 @@ validator listing(
     own_ref: OutputReference,
     tx: Transaction,
   ) {
-    expect Some(Listing { seller, payslip_name, price, deadline }) = datum
+    expect  
+        Some(Listing {
+          seller,
+          payslip_name,
+          price,
+          deadline,
+          price_policy,
+          price_name,
+        })
+      = datum
     when redeemer is {
       Buy -> {
         expect fee_bps >= 0 && fee_bps <= 10_000
@@ -60,22 +69,35 @@ validator listing(
                 payslip_name,
                 upper,
                 buyer_window,
+                price_policy,
+                price_name,
                 price,
               )
             },
           )
-        // M1
+        // M1: the seller also gets back the lovelace of the listing.
+        let listing_lovelace = assets.lovelace_of(own_input.output.value)
         expect Some(seller_ix) = first_index(
           tx.outputs,
           0,
-          fn(o) { pays(o, seller, price - fee, tag) },
+          fn(o) {
+            pays(
+              o,
+              seller,
+              price_policy,
+              price_name,
+              price - fee,
+              listing_lovelace,
+              tag,
+            )
+          },
         )
         // M5
         fee <= 0 || any_other(
           tx.outputs,
           0,
           seller_ix,
-          fn(o) { pays(o, treasury, fee, tag) },
+          fn(o) { pays(o, treasury, price_policy, price_name, fee, 0, tag) },
         )
       }
       // L1
@@ -93,19 +115,36 @@ validator listing(
   }
 }
 
-/// pays reports whether `output` pays at least `lovelace` to the address `to`,
-/// compared in full, with `tag` as its datum.
-fn pays(output: Output, to: Address, lovelace: Int, tag: Datum) -> Bool {
-  output.address == to && output.datum == tag && assets.lovelace_of(
-    output.value,
-  ) >= lovelace
+/// pays reports whether `output` pays at least `amount` of an asset plus
+/// `lovelace` to the address `to`, compared in full, with `tag` as its datum.
+/// When the asset is ADA, the output holds at least the sum of both.
+fn pays(
+  output: Output,
+  to: Address,
+  policy: PolicyId,
+  name: AssetName,
+  amount: Int,
+  lovelace: Int,
+  tag: Datum,
+) -> Bool {
+  let paid = assets.lovelace_of(output.value)
+  and {
+    output.address == to,
+    output.datum == tag,
+    if policy == ada_policy_id {
+      paid >= amount + lovelace
+    } else {
+      paid >= lovelace && assets.quantity_of(output.value, policy, name) >= amount
+    },
+  }
 }
 
 /// collects reports whether `output` is a vesting instance that the holder of
-/// the payslip `payslip_name` can collect, with at least `price` lovelace and
-/// at least `buyer_window` between the later of its end and the buy's upper
-/// bound, and its recovery time: rule M4. An output whose datum is not an
-/// inline `VestingDatum` reports `False`.
+/// the payslip `payslip_name` can collect, with at least `price` of the asset
+/// that `price_policy` and `price_name` identify: rule M4. Its recovery time is
+/// at least `buyer_window` after the later of its end and the buy's upper
+/// bound. An output whose datum is not an inline `VestingDatum` reports
+/// `False`.
 fn collects(
   output: Output,
   payslip_policy: PolicyId,
@@ -113,6 +152,8 @@ fn collects(
   payslip_name: AssetName,
   upper: Int,
   buyer_window: Int,
+  price_policy: PolicyId,
+  price_name: AssetName,
   price: Int,
 ) -> Bool {
   let Output { address, value, datum, .. } = output
@@ -135,12 +176,12 @@ fn collects(
           when bundle is {
             [VestedAsset { policy, name, total }] -> and {
                 beneficiary == Script(payslip_policy),
-                policy == ada_policy_id,
-                name == ada_asset_name,
+                policy == price_policy,
+                name == price_name,
                 total > 0,
                 start_time < end_time,
                 recovery_time >= math.max(end_time, upper) + buyer_window,
-                assets.lovelace_of(value) >= price,
+                assets.quantity_of(value, policy, name) >= price,
               }
             _ -> False
           }

@@ -1,14 +1,16 @@
 use cardano/address.{Address}
-use cardano/assets.{AssetName}
+use cardano/assets.{AssetName, PolicyId}
 
 /// The datum of a listing: the payslip it sells, the seller's full address,
-/// the price in lovelace and the last moment a buy is valid, in POSIX
-/// milliseconds.
+/// the price, the last moment a buy is valid, in POSIX milliseconds, and the
+/// asset of the price, whose policy and name are both empty for ADA.
 pub type Listing {
   seller: Address,
   payslip_name: AssetName,
   price: Int,
   deadline: Int,
+  price_policy: PolicyId,
+  price_name: AssetName,
 }
 
 /// The redeemer of the `listing` validator.

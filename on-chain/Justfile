@@ -15,6 +15,11 @@ build:
 test:
     @aiken check
 
+# Changes one rule of the validators at a time and fails when no test notices.
+# Takes several minutes. Pass a file name to run only its mutants.
+mutate file="":
+    @node scripts/mutate.mjs {{file}}
+
 clean:
     @rm -rf build/
     @rm -f plutus.json

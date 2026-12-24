@@ -42,12 +42,30 @@ pub const test_max_per_payslip = 1_000_000_000
 
 pub const test_min_claim_window = 120_000
 
-/// The payroll parameters the tests use, with the given `paused` flag.
+/// The stablecoin that the token scenarios pay in.
+pub const usd_policy =
+  #"50505050505050505050505050505050505050505050505050505050"
+
+pub const usd_name = "tUSDM"
+
+/// The payroll parameters the tests use, with the given `paused` flag. The
+/// payroll pays in ADA.
 pub fn test_params(paused: Bool) -> PayrollParams {
   PayrollParams {
     paused,
     max_per_payslip: test_max_per_payslip,
     min_claim_window: test_min_claim_window,
+    pay_policy: "",
+    pay_name: "",
+  }
+}
+
+/// The payroll parameters of a payroll that pays in the stablecoin.
+pub fn usd_params() -> PayrollParams {
+  PayrollParams {
+    ..test_params(False),
+    pay_policy: usd_policy,
+    pay_name: usd_name,
   }
 }
 

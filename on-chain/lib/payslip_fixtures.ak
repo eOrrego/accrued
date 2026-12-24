@@ -1,13 +1,14 @@
 //// Valid `payslip` scenarios for the tests. Each test changes one point of a
 //// scenario, so a rejection pins down the rule that catches that change.
 
+use aiken/interval
 use cardano/address.{Address, Credential, Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, ada_asset_name, ada_policy_id}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
 }
 use contracts_library/vesting/types.{VestedAsset, VestingDatum}
-use helpers.{mock_settings_input, test_params}
+use helpers.{mock_settings_input, test_params, usd_name, usd_params, usd_policy}
 use payslip_types.{Pay, PayslipRedeemer, Slip, payslip_name}
 
 pub const employer = #"e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
@@ -20,6 +21,10 @@ pub const vesting_hash =
 /// The `payslip` hash in the tests: its policy id and its stake credential.
 pub const own_policy =
   #"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+
+/// The lower bound of a payment's validity interval, one minute before the
+/// period starts.
+pub const paid_from = 1_699_999_940_000
 
 pub const start_time = 1_700_000_000_000
 
@@ -72,6 +77,23 @@ pub fn lock_output(name: AssetName, datum: VestingDatum) -> Output {
     value: assets.from_lovelace(salary),
     datum: InlineDatum(datum),
     reference_script: None,
+  }
+}
+
+/// The vesting datum of a salary of `salary` units of the stablecoin.
+pub fn usd_vesting_datum() -> VestingDatum {
+  VestingDatum {
+    ..vesting_datum(),
+    vesting: [VestedAsset { policy: usd_policy, name: usd_name, total: salary }],
+  }
+}
+
+/// The lock of a stablecoin salary: the salary plus the ADA the output needs.
+pub fn usd_lock_output(name: AssetName, datum: VestingDatum) -> Output {
+  Output {
+    ..lock_output(name, datum),
+    value: assets.from_lovelace(2_000_000)
+      |> assets.add(usd_policy, usd_name, salary),
   }
 }
 
@@ -147,6 +169,7 @@ pub fn pay_scenario_n(n: Int) -> Transaction {
     reference_inputs: [mock_settings_input(test_params(False))],
     outputs: pay_outputs(0, n),
     mint: pay_mint(0, n),
+    validity_range: interval.between(paid_from, start_time),
     extra_signatories: [employer],
   }
 }
@@ -154,6 +177,28 @@ pub fn pay_scenario_n(n: Int) -> Transaction {
 /// A valid transaction that pays one period to one employee.
 pub fn pay_scenario() -> Transaction {
   pay_scenario_n(1)
+}
+
+fn usd_pay_outputs(from: Int, n: Int) -> List<Output> {
+  if from >= n {
+    []
+  } else {
+    [
+      slip_output(name_of(from)),
+      usd_lock_output(name_of(from), usd_vesting_datum()),
+      ..usd_pay_outputs(from + 1, n)
+    ]
+  }
+}
+
+/// A valid transaction that pays one period in the stablecoin to `n`
+/// employees.
+pub fn usd_pay_scenario_n(n: Int) -> Transaction {
+  Transaction {
+    ..pay_scenario_n(n),
+    reference_inputs: [mock_settings_input(usd_params())],
+    outputs: usd_pay_outputs(0, n),
+  }
 }
 
 /// The vesting instance of payslip `name` as a spent input.

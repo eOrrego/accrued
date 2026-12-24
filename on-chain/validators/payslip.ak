@@ -1,8 +1,10 @@
 use aiken/collection/dict.{Dict}
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
+use aiken/interval.{Finite}
+use aiken/math
 use cardano/address.{Credential, Inline, Script, VerificationKey}
-use cardano/assets.{AssetName, PolicyId, ada_asset_name, ada_policy_id}
+use cardano/assets.{AssetName, Assets, PolicyId, ada_policy_id}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{Datum, InlineDatum, Output, Transaction}
 use contracts_library/vesting/types.{VestedAsset, VestingDatum}
@@ -41,6 +43,8 @@ validator payslip(
         expect list.has(tx.extra_signatories, employer)
         // P10
         expect list.any(tx.inputs, fn(input) { input.output_reference == seed })
+        // P6: the payment has a last valid moment.
+        expect Finite(upper) = tx.validity_range.upper_bound.bound_type
         // P9: no output index is used twice.
         expect
           all_distinct(
@@ -54,7 +58,15 @@ validator payslip(
             let name = payslip_name(seed, lock_ix)
             expect Some(lock) = list.at(tx.outputs, lock_ix)
             expect
-              valid_lock(lock, name, params, vesting_hash, employer, own_policy)
+              valid_lock(
+                lock,
+                name,
+                params,
+                upper,
+                vesting_hash,
+                employer,
+                own_policy,
+              )
             expect Some(slip_output) = list.at(tx.outputs, slip_ix)
             expect valid_slip(slip_output, own_policy, name)
             dict.insert(minted, name, 1)
@@ -114,12 +126,13 @@ validator payslip(
   }
 }
 
-/// valid_lock checks the output that locks one payslip's salary: rules P4 to
-/// P7.
+/// valid_lock checks the output that locks one payslip's salary, in a payment
+/// valid until `upper`: rules P4 to P7.
 fn valid_lock(
   output: Output,
   name: AssetName,
   params: PayrollParams,
+  upper: Int,
   vesting_hash: ScriptHash,
   employer: VerificationKeyHash,
   own_policy: PolicyId,
@@ -146,13 +159,31 @@ fn valid_lock(
   expect beneficiary == Script(own_policy)
   // P6
   expect start_time < end_time && end_time < recovery_time
-  expect recovery_time >= end_time + params.min_claim_window
+  expect recovery_time >= math.max(end_time, upper) + params.min_claim_window
   // P7
   expect [VestedAsset { policy, name: asset_name, total }] = bundle
-  expect policy == ada_policy_id && asset_name == ada_asset_name
+  expect policy == params.pay_policy && asset_name == params.pay_name
   expect total > 0 && total <= params.max_per_payslip
-  expect assets.without_lovelace(value) == assets.zero
-  assets.lovelace_of(value) >= total
+  let locked = assets.quantity_of(value, policy, asset_name)
+  expect holds_only(value, policy, asset_name, locked)
+  locked >= total
+}
+
+/// holds_only reports whether `value` holds `quantity` of one asset and no
+/// other token. The lovelace of `value` is not checked, since every output
+/// holds some.
+fn holds_only(
+  value: Assets,
+  policy: PolicyId,
+  name: AssetName,
+  quantity: Int,
+) -> Bool {
+  let tokens = assets.without_lovelace(value)
+  if policy == ada_policy_id {
+    tokens == assets.zero
+  } else {
+    tokens == assets.from_asset(policy, name, quantity)
+  }
 }
 
 /// valid_slip checks the output that receives a payslip: rule P8.

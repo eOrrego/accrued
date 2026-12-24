@@ -7,10 +7,11 @@ use cardano/assets
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
 }
+use helpers.{usd_name, usd_policy}
 use listing_types.{Listing, fee}
 use payslip_fixtures.{
   employee, end_time, input, key_address, lock_output, name_of, own_policy, ref,
-  start_time, vesting_datum,
+  start_time, usd_lock_output, usd_vesting_datum, vesting_datum,
 }
 
 /// The `listing` hash in the tests, which gives the listing address.
@@ -32,6 +33,9 @@ pub const buyer_window = 60_000
 
 /// The price of the listed payslip, below the 50 ADA its instance holds.
 pub const price = 40_000_000
+
+/// The lovelace that the listing holds next to the payslip.
+pub const listing_lovelace = 2_000_000
 
 /// The deadline of the listing: the end of the payslip's period, so the
 /// instance's recovery time leaves the buyer the full window.
@@ -56,14 +60,21 @@ pub fn listing_ref() -> OutputReference {
 }
 
 pub fn listing_datum() -> Listing {
-  Listing { seller: seller(), payslip_name: name_of(0), price, deadline }
+  Listing {
+    seller: seller(),
+    payslip_name: name_of(0),
+    price,
+    deadline,
+    price_policy: "",
+    price_name: "",
+  }
 }
 
 /// The listing UTxO: the payslip of employee 0 plus ADA, with `datum`.
 pub fn listing_output(datum: Listing) -> Output {
   Output {
     address: listing_address(),
-    value: assets.from_lovelace(2_000_000)
+    value: assets.from_lovelace(listing_lovelace)
       |> assets.add(own_policy, datum.payslip_name, 1),
     datum: InlineDatum(datum),
     reference_script: None,
@@ -83,6 +94,12 @@ pub fn payment(to: Address, lovelace: Int, tag: OutputReference) -> Output {
     datum: InlineDatum(tag),
     reference_script: None,
   }
+}
+
+/// The output that pays `amount` of the price to the seller and gives back
+/// the lovelace of the listing.
+pub fn seller_payment(amount: Int) -> Output {
+  payment(seller(), amount + listing_lovelace, listing_ref())
 }
 
 /// The output that takes the bought payslip to the buyer.
@@ -121,8 +138,7 @@ pub fn buy_scenario_with(bps: Int) -> Transaction {
       ),
     ],
     reference_inputs: [instance_ref_input()],
-    outputs: [payment(seller(), price - fee, listing_ref()), ..treasury_outputs]
-      |> append_bought,
+    outputs: [seller_payment(price - fee), ..treasury_outputs] |> append_bought,
     validity_range: interval.between(start_time, deadline),
     extra_signatories: [buyer],
   }
@@ -138,6 +154,44 @@ fn append_bought(outputs: List<Output>) -> List<Output> {
 /// A valid transaction that buys the listing with the test fee.
 pub fn buy_scenario() -> Transaction {
   buy_scenario_with(fee_bps)
+}
+
+/// The listing datum with its price in the stablecoin.
+pub fn usd_listing_datum() -> Listing {
+  Listing { ..listing_datum(), price_policy: usd_policy, price_name: usd_name }
+}
+
+/// An output that pays `amount` of the stablecoin and `lovelace` to `to`,
+/// tagged with the listing.
+pub fn usd_payment(to: Address, amount: Int, lovelace: Int) -> Output {
+  Output {
+    ..payment(to, lovelace, listing_ref()),
+    value: assets.from_lovelace(lovelace)
+      |> assets.add(usd_policy, usd_name, amount),
+  }
+}
+
+/// The stablecoin instance of employee 0's payslip as a reference input.
+pub fn usd_instance_ref_input() -> Input {
+  input(ref(2), usd_lock_output(name_of(0), usd_vesting_datum()))
+}
+
+/// A valid transaction that buys a listing priced in the stablecoin, with the
+/// test fee. The treasury output holds the lovelace the ledger asks for.
+pub fn usd_buy_scenario() -> Transaction {
+  let fee = fee(price, fee_bps)
+  let tx = buy_scenario()
+  expect [_, ..rest] = tx.inputs
+  Transaction {
+    ..tx,
+    inputs: [input(listing_ref(), listing_output(usd_listing_datum())), ..rest],
+    reference_inputs: [usd_instance_ref_input()],
+    outputs: [
+      usd_payment(seller(), price - fee, listing_lovelace),
+      usd_payment(treasury(), fee, 1_200_000),
+      bought_output(),
+    ],
+  }
 }
 
 /// A valid transaction where the seller withdraws the listing.

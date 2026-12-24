@@ -1,0 +1,2 @@
+validators/payslip.ak | fn(_name, quantity, ok) { ok && quantity < 0 }, | < to <= at 50 -- the ledger drops zero quantities from tx.mint, so no quantity is 0
+validators/payslip.ak | fn(_name, quantity, ok) { ok && quantity < 0 }, | 0 to 1 at 53 -- the ledger drops zero quantities from tx.mint, so no quantity is 0
