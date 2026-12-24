@@ -24,11 +24,23 @@
   <a href="https://github.com/eOrrego/accrued/actions/workflows/ci.yml"><img src="https://github.com/eOrrego/accrued/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
 </p>
 
-An employer locks a pay period's salary in a ContractsLibrary vesting contract, and the employee withdraws what they have earned at any moment, second by second. The right to collect is a payslip token: whoever holds it collects, so an employee can sell the rest of a period to an investor at a discount and get the money today. The protocol earns a fee on every payslip sale.
+An employer locks a pay period's salary, in a stablecoin or in ADA, in a ContractsLibrary vesting contract, and the employee withdraws what they have earned at any moment, second by second. The right to collect is a payslip token: whoever holds it collects, so an employee can sell the rest of a period to an investor at a discount and get the money today. The protocol earns a fee on every payslip sale.
 
-The payslip above is real: the demo payroll paid 500 test ADA over 30 days on preprod, and the [live demo](https://accrued.plslab.dev) reads it from the chain without a wallet.
+The payslip above is real: the demo payroll paid 100 test ADA over 30 days on preprod, and the [live demo](https://accrued.plslab.dev) reads it from the chain without a wallet.
 
 Early pay is a proven need. In 2022 about 10 million workers in the US used earned wage access to get over USD 31.9 billion before payday, from apps that front the money and wait for payday to get it back ([CFPB, July 2024](https://www.consumerfinance.gov/data-research/research-reports/data-spotlight-developments-in-the-paycheck-advance-market/)). With accrued nobody fronts the money: the salary is already locked when the payslip exists, so the worker sells the rest of the period instead of borrowing against it.
+
+## Ana sells the rest of her month
+
+An example with round numbers: Ana designs for a client abroad who pays her 1,000 tUSDM over 30 days through accrued. On day 10 she has claimed 333, and her rent is due.
+
+1. She lists her payslip, with 667 tUSDM still to accrue, for 640.
+2. An investor buys it. Ana gets 633.60 tUSDM today, and the market keeps 6.40.
+3. The investor claims the 667 tUSDM as they accrue and earns 27 over the 20 days left.
+
+Nobody lent anything and nobody checked Ana's credit: the salary was locked before the sale, and the contract pays whoever holds the payslip. The buy reads that salary from the chain and fails if it holds less than the price, or if the investor would have less than seven days to claim it after the period.
+
+Selling a salary has rules in each country. In some, an employee cannot assign wages, so accrued starts with contractors.
 
 ## How it works
 
@@ -80,7 +92,7 @@ The employer creates a payroll, pays a period to a list of addresses and recover
 
 ## Try it
 
-You need the Lace wallet with preprod selected in its network settings and a few test ADA from the Cardano testnet faucet. One wallet plays both the employer and the employee, and the whole cycle takes about ten minutes.
+You need the Lace wallet with preprod selected in its network settings, a few test ADA from the Cardano testnet faucet and, to pay in a stablecoin, tUSDM from [tusdm.moneta.global](https://tusdm.moneta.global), which can take hours to arrive. With ADA you can start now. One wallet plays both the employer and the employee.
 
 Open the hosted demo at **[accrued.plslab.dev](https://accrued.plslab.dev)**, or run the app locally with [just](https://just.systems), Aiken v1.1.24 and Node.js 22 or later:
 
@@ -91,10 +103,11 @@ just -f app/Justfile dev    # http://localhost:5180
 ```
 
 1. Click **Connect Lace**.
-2. Open **Your payrolls**, keep the defaults and click **Create your payroll**, then sign in Lace. One transaction launches the payroll's Settings and registers its `payslip` credential, and the payroll opens.
-3. In **Pay a period**, click **Add my address** twice, enter 5 and 3 ADA, keep **2 minutes**, click **Pay** and sign.
-4. Click **Watch it accrue in Your payslips** and see both salaries accrue second by second. Claim the 5 ADA one with **Claim** and sign. Lace lists a new transaction about two minutes after it confirms, so click **Refresh** if a payslip is not there yet.
-5. When the period's claim window closes, two minutes after it ends, open your payroll in **Your payrolls** and click **Recover** on the 3 ADA left. The salary nobody claimed comes back to the employer.
+2. Open **Your payrolls**, choose tUSDM or ADA, keep the other defaults and click **Create your payroll**, then sign in Lace. One transaction launches the payroll's Settings and registers its `payslip` credential, and the payroll opens.
+3. In **Pay a period**, click **Add my address** twice, enter 50 and 5, choose **1 hour**, click **Pay** and sign.
+4. Click **Watch it accrue in Your payslips** and see both salaries accrue second by second. Claim part of the 5 with **Claim** and sign. Lace lists a new transaction about two minutes after it confirms, so click **Refresh** if a payslip is not there yet.
+5. On the payslip of 50, click **Sell the remainder**, ask for 48 and sign. **Market** shows the listing with what the buyer pays and earns. Open the app with a second account that holds tUSDM and buy it: the first account gets the price minus 1%, and the second one claims the salary from **Your payslips**.
+6. To see the recovery, create another payroll with **2 minutes, to try the recovery**, pay a 2-minute period and leave it unclaimed. Two minutes after it ends, open that payroll and click **Recover**. The salary nobody claimed comes back to the employer.
 
 ## Try to break it
 
@@ -121,10 +134,10 @@ A five-minute path, with no wallet:
 
 | Judging criterion | In this repository |
 |---|---|
-| Technical execution | `just test` runs 379 checks on the validators, 48 off-chain tests with an end-to-end cycle on a local devnet, and 112 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
+| Technical execution | `just test` runs 723 checks on the validators, 74 off-chain tests with an end-to-end cycle on a local devnet, and 122 app tests. The [CI](https://github.com/eOrrego/accrued/actions/workflows/ci.yml) runs the same on every push. |
 | Innovation and real-world use | A salary is a token that can be claimed or sold: [How it works](#how-it-works), the [pitch](pitch.pdf), and the three ContractsLibrary explorations the [Roadmap](#roadmap) answers. |
-| Completion | Every step ran on preprod from the CLI and from the web app: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one, and the [live demo](https://accrued.plslab.dev) runs them. |
-| Security | A review against 33 eUTxO vulnerability classes, seven invariants with their tests, a threat model and the known limits: [Security](#security). |
+| Completion | Every step ran on preprod, in ADA and in a token: [`docs/preprod.md`](docs/preprod.md) lists a transaction for each one and the forbidden ones that the node rejected. The [live demo](https://accrued.plslab.dev) runs the cycle in a browser. |
+| Security | Seven invariants with their tests, mutation testing of every rule, two reviews, a threat model and the known limits: [Security](#security). |
 | Tools | `cardano-init` scaffold, Aiken, MeshJS, Yaci DevKit, and the Settings and vesting contracts of ContractsLibrary: [Status](#status) and [DevEx feedback](#devex-feedback). |
 
 ## Team
@@ -133,10 +146,10 @@ A five-minute path, with no wallet:
 
 ## Status
 
-Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
+Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, and developed since, on the `cardano-init` scaffold with Aiken, MeshJS and a Yaci DevKit devnet, and on the Settings and vesting contracts of ContractsLibrary.
 
-- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, from the CLI and from the web app at [accrued.plslab.dev](https://accrued.plslab.dev). [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
-- Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers. The CI runs the same on every push.
+- Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, in ADA and in a token. [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
+- Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and an end-to-end test on a local devnet that pays, claims, pauses, sells a payslip and recovers, in ADA and in a token. The CI runs the same on every push.
 - Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
 - Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
 
@@ -146,20 +159,22 @@ The validators run on preprod with the scripts, addresses and policies below. [`
 
 | Item | Value |
 |---|---|
-| Settings policy | [`659f6051631d35291c18fbbf72809b2fc0659391277402a96d22eab6`](https://preprod.cardanoscan.io/tokenPolicy/659f6051631d35291c18fbbf72809b2fc0659391277402a96d22eab6) |
-| Settings address | [`addr_test1wpje7cz3vvwn22gurram7u5qnvhuqevnjynhgq4fd53w4dsdqhd08`](https://preprod.cardanoscan.io/address/addr_test1wpje7cz3vvwn22gurram7u5qnvhuqevnjynhgq4fd53w4dsdqhd08) |
-| `payslip` policy | [`0438d5dc18612cce2e7feb1c4679739707c70066a1b27a0381051089`](https://preprod.cardanoscan.io/tokenPolicy/0438d5dc18612cce2e7feb1c4679739707c70066a1b27a0381051089) |
-| `payslip` reward address | [`stake_test17qzr34wurpsjen3w0l43c3newwts03cqv6smy7srsyz3pzg05t9w8`](https://preprod.cardanoscan.io/stakekey/stake_test17qzr34wurpsjen3w0l43c3newwts03cqv6smy7srsyz3pzg05t9w8) |
+| Settings policy | [`4704efbed694e45c7fc62a8f38d9d9918c8433ee810485aaf2f27b22`](https://preprod.cardanoscan.io/tokenPolicy/4704efbed694e45c7fc62a8f38d9d9918c8433ee810485aaf2f27b22) |
+| Settings address | [`addr_test1wprsfma7662wghrlcc4g7wxemxgceppna6qsfpd27te8kgshe49vp`](https://preprod.cardanoscan.io/address/addr_test1wprsfma7662wghrlcc4g7wxemxgceppna6qsfpd27te8kgshe49vp) |
+| `payslip` policy | [`d1b87b6848f12197f8333e521ff431fc9cbb9c205d512884d06c3038`](https://preprod.cardanoscan.io/tokenPolicy/d1b87b6848f12197f8333e521ff431fc9cbb9c205d512884d06c3038) |
+| `payslip` reward address | [`stake_test17rgms7mgfrcjr9lcxvl9y8l5x87fewuuypw4z2yy6pkrqwqrpwh74`](https://preprod.cardanoscan.io/stakekey/stake_test17rgms7mgfrcjr9lcxvl9y8l5x87fewuuypw4z2yy6pkrqwqrpwh74) |
 | ContractsLibrary vesting script hash | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-| `listing` script hash, the payslip market of this payroll | `302710135be18c71f9ebd9ecb021dd94b51eaf156f6bb684762efae4` |
-| `listing` address | [`addr_test1wqczwyqnt0sccu0ea0v7evppmk2t2840z4hkhd5ywch04eqxxyk7v`](https://preprod.cardanoscan.io/address/addr_test1wqczwyqnt0sccu0ea0v7evppmk2t2840z4hkhd5ywch04eqxxyk7v) |
+| `listing` script hash, the payslip market of this payroll | `4c03d4289ae58c778e13e622ba33e255e31dad53d06623fbe7ef6c10` |
+| `listing` address | [`addr_test1wpxq84pgntjccauwz0nz9w3nuf27x8dd20gxvglmulhkcyq20e6vk`](https://preprod.cardanoscan.io/address/addr_test1wpxq84pgntjccauwz0nz9w3nuf27x8dd20gxvglmulhkcyq20e6vk) |
 | Market fee and treasury | 1% of each sale, to [`addr_test1qqrjrunlhxv8xmvl8tswqdp8v2cqsjmpprcs9rz3r6sa9ald0pvq9g780gn37wezryg4vj5csd775c0tp46dhvdh9nrqj66h95`](https://preprod.cardanoscan.io/address/addr_test1qqrjrunlhxv8xmvl8tswqdp8v2cqsjmpprcs9rz3r6sa9ald0pvq9g780gn37wezryg4vj5csd775c0tp46dhvdh9nrqj66h95) |
 
-Every step of the cycle ran on preprod, from the CLI and from the web app signed with Lace: launch, payments, claims, recovery, and a payslip listed, bought and claimed by a second account. [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
+Every step of the cycle ran on preprod with these contracts, in ADA and in a token: launch, payments, claims, pause, recovery, and a payslip listed, bought and claimed by a second account. Twelve transactions that the contracts forbid were also signed and sent to a node, which rejected all of them. [`docs/preprod.md`](docs/preprod.md) lists both. The first version of the contracts also ran from the web app, signed with Lace.
 
 ## Security
 
-The `payslip` and `listing` validators were reviewed against the 33 eUTxO vulnerability classes of the `review-contract` skill of [cardano-dev-skills](https://github.com/cardano-foundation/cardano-dev-skills). No critical, high or medium finding is open, and the low and informational ones are listed under *Known limits*. Every rule of [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md) has its own Aiken test, and the devnet end-to-end test runs the whole cycle against the compiled scripts.
+The `payslip` and `listing` validators were first reviewed against the 33 eUTxO vulnerability classes of the `review-contract` skill of [cardano-dev-skills](https://github.com/cardano-foundation/cardano-dev-skills). That review covered the first version, which paid only in ADA. An AI agent that did not write the code reviewed the current one. It found no transaction the validators accept that takes funds from someone else, and two ways the off-chain library could make its own user lose them, both fixed and tested. Neither review is an audit.
+
+Every rule of [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md) has its own Aiken test. `on-chain/scripts/mutate.mjs` checks that those tests are enough: it changes one rule of the validators at a time and expects a test to fail. The two mutants that no test catches cannot change what the validators accept, and `equivalent-mutants.txt` says why. The devnet end-to-end test runs the whole cycle against the compiled scripts, in ADA and in a token.
 
 <details>
 <summary>The seven invariants, with the rules and tests that enforce each one</summary>
@@ -167,47 +182,48 @@ The `payslip` and `listing` validators were reviewed against the 33 eUTxO vulner
 | Invariant | Rules | Tests |
 |---|---|---|
 | Only the employer mints payslips, while the payroll is not paused, each name once and each with its instance | P1 to P10 | `rejects_without_employer_signature`, `rejects_when_paused`, `rejects_unspent_seed`, `rejects_extra_mint`, `rejects_repeated_lock_ix` |
-| Every instance born with a payslip can be collected: an inline datum naming the payslip, only ADA, at least its total and a claim window | P4 to P7 | `rejects_lock_with_other_stake`, `rejects_key_beneficiary`, `rejects_underfunded_lock`, `rejects_lock_with_other_tokens`, `rejects_short_recovery_window` |
+| Every instance born with a payslip can be collected: an inline datum naming the payslip, only the pay asset, at least its total and a claim window that lies ahead | P4 to P7 | `rejects_lock_with_other_stake`, `rejects_key_beneficiary`, `rejects_underfunded_lock`, `rejects_lock_in_other_asset`, `rejects_already_recoverable_period` |
 | Only the holder of a payslip claims its instance, and a payslip claims no other instance | W1, W2 | `rejects_claim_without_payslip`, `rejects_payslip_as_reference_input`, `rejects_payslip_of_other_instance`, `prop_claim_authorized_iff_every_instance_has_its_payslip` |
 | The credential that authorizes claims is never deregistered or delegated | R1, R2 | `rejects_deregistration`, `rejects_delegation`, step 9 of the end-to-end test |
-| A buy pays the seller at their exact address and the treasury its fee, once per listing | M1, M5 | `rejects_one_payment_for_two_listings`, `rejects_seller_paid_at_other_stake`, `rejects_seller_paid_without_tag`, `rejects_unpaid_fee`, `prop_fee_split_is_exact` |
-| A buyer pays only for a payslip that collects at least the price, with time left to collect it | M3, M4 | `rejects_price_over_instance`, `rejects_recovery_inside_buyer_window`, `rejects_buy_after_deadline`, `rejects_unbounded_validity`, `rejects_instance_of_other_payslip` |
+| A buy pays the seller at their exact address, with the ADA of the listing, and the treasury its fee, once per listing and in the asset of the price | M1, M5 | `rejects_one_payment_for_two_listings`, `rejects_seller_paid_at_other_stake`, `rejects_seller_without_listing_ada`, `rejects_price_paid_with_fake_token`, `rejects_unpaid_fee`, `prop_fee_split_is_exact` |
+| A buyer pays only for a payslip that collects at least the price, in the asset of the price and with time left to collect it | M3, M4 | `rejects_price_over_instance`, `rejects_instance_in_other_asset`, `rejects_recovery_inside_buyer_window`, `rejects_buy_after_deadline`, `rejects_unbounded_validity`, `rejects_instance_of_other_payslip` |
 | Only the seller takes back a listed payslip without paying | L1 | `rejects_withdraw_without_seller`, `rejects_withdraw_signed_by_stake_key` |
 
 </details>
 
 Threat model:
 
-- Anyone can create UTxOs at an instance address or at the market address, with any datum. The web app, the CLI and the off-chain library read an instance only when it passes P4 to P7, and a listing only when it holds its payslip. The end-to-end test sends a forged instance and a UTxO without a datum to an instance address.
+- Anyone can create UTxOs at an instance address or at the market address, with any datum. The web app, the CLI and the off-chain library read an instance only when its address, parties, schedule and tokens are the ones a payment creates and it holds what its salary is still to accrue. The market shows a listing with the same check, so a buyer never pays for an instance the app would not let them claim. No reader compares an instance with the Settings values, which can change after a payment. The end-to-end test sends a forged instance and a UTxO without a datum to an instance address.
 - Whoever builds a transaction chooses its outputs and its validity interval. A claim accrues up to the lower bound of the interval, a buy must end before the listing's deadline, and the payments of a buy carry the listing's output reference as their datum, so one payment never pays two listings.
 - The employer is trusted with the payroll: one key pays, pauses and recovers what is left after `recovery_time`. A claim never reads Settings, so pausing never stops a claim.
 
 Known limits:
 
-- A buy only has to pay the seller the price minus the fee. A buyer who builds the transaction by hand keeps the ADA the listing holds next to the payslip, about 1.7 ADA. The web app and the CLI pay it back to the seller.
-- A payment checks how long its claim window lasts, not that it lies ahead. An employer can pay a period that is already recoverable and recover it at once. A buyer is covered by M4 at the moment of the buy.
+- A salary in a token also locks 2.15 ADA, because the ledger asks for a minimum of ADA in every output. The employer puts it, and whoever takes the last of the salary gets it.
+- A sale priced in a token sends the treasury 1.5 ADA besides the 1% fee, for the same reason. On a small sale it costs the buyer more than the fee.
+- Each payroll pays in one asset, and the app knows ADA, tUSDM and USDCx by their full policy and name. It shows any other token as unknown. The issuer of the asset is trusted.
 - The `payslip` withdrawal also approves a transaction without instances of its payroll. It only matters to a contract that names this credential as its authorizer, which accrued never does.
 - `listing` accepts a price of zero or below. Only the seller who locks the payslip there loses, and the web app does not show such a listing.
-- `buyer_window` is one minute on preprod, and it is the buyer's only protection against an instance the seller created. A market for real salaries needs days.
+- `buyer_window` is seven days, and on-chain it is the buyer's only protection against an instance the seller created: the contract does not know the employer, so it accepts an instance whose locker is the seller. The off-chain library rejects it. The payslips of a payroll with a shorter claim window cannot be sold.
 - A payslip is a native token that moves between wallets without the market, so the 1% fee applies only to sales through it. Each payroll has its own market, because `listing` takes the payslip policy as a parameter.
 - ContractsLibrary is pre-release and not audited, and neither is accrued.
 
 ## Costs
 
-Fees of the transactions above on preprod, read from Koios. Every transaction carries the scripts it runs.
+Fees and sizes of the transactions in [`docs/preprod.md`](docs/preprod.md), read from Koios. Every transaction carries the scripts it runs.
 
-| Transaction | Fee | Size |
+| Transaction | In ADA | In a token |
 |---|---|---|
-| Create a payroll: Settings and the `payslip` credential registration | 0.490705 ADA, plus a 2 ADA credential deposit that is never refunded | 7,342 bytes |
-| Pay a period to one employee | 0.391712 ADA | 4,781 bytes |
-| Pay a period to two employees | 0.427898 ADA | 5,201 bytes |
-| Claim a salary with its payslip | 0.452133 to 0.472248 ADA | 6,325 to 6,575 bytes |
-| Recover what was not claimed | 0.262239 ADA | 2,325 bytes |
-| List a payslip | 0.177337 ADA | 498 bytes |
-| Withdraw a listing | 0.277022 ADA | 2,699 bytes |
-| Buy a payslip | 0.306186 ADA, plus the 1% market fee, which sends the treasury at least 1.5 ADA | 2,975 bytes |
+| Create a payroll: Settings and the `payslip` credential registration, plus a 2 ADA deposit that is never refunded | 0.495734 to 0.499049 ADA, 7,465 to 7,531 bytes | 0.495910 to 0.497494 ADA, 7,469 to 7,505 bytes |
+| Pay a period to one employee | 0.407550 ADA, 5,106 bytes | 0.416737 ADA, 5,300 bytes |
+| Pay a period to two employees | 0.441437 ADA, 5,458 bytes | 0.454480 ADA, 5,726 bytes |
+| Claim a salary with its payslip | 0.460876 to 0.477850 ADA, 6,516 to 6,702 bytes | 0.463301 to 0.491232 ADA, 6,564 to 6,876 bytes |
+| Recover what was not claimed | 0.262239 ADA, 2,325 bytes | 0.269543 ADA, 2,491 bytes |
+| List a payslip | 0.177425 ADA, 500 bytes | 0.179185 ADA, 540 bytes |
+| Withdraw a listing | 0.282382 ADA, 2,816 bytes | 0.282382 ADA, 2,816 bytes |
+| Buy a payslip, plus the 1% market fee, which sends the treasury at least 1.5 ADA | 0.313192 ADA, 3,092 bytes | 0.325392 ADA, 3,276 bytes |
 
-One payment pays at most 28 employees: on a local devnet, 28 use 15.5 of the 16.5 million memory units a transaction may use, for a 2.04 ADA fee and 14,218 bytes, and 29 do not fit. The web app pays up to 24 per period, and 16 cost 1.12 ADA. `off-chain/src/limits.integration.test.ts` measures it.
+One payment pays at most 28 employees in ADA and 26 in tUSDM: on a local devnet, 28 in ADA use 15.7 of the 16.5 million memory units a transaction may use, and 27 in tUSDM go over the 16,384 bytes. The web app pays up to 24 per period. `off-chain/src/limits.integration.test.ts` measures it.
 
 ## Roadmap
 
@@ -219,10 +235,8 @@ accrued answers three open explorations of ContractsLibrary with code that runs 
 
 Next:
 
-- Close the known limits on-chain: pay the listing's ADA back to the seller in M1, and anchor the claim window to the transaction's validity range in P6.
-- A buyer window of days and a multi-signature employer, for real salaries.
+- A multi-signature employer, for real salaries.
 - Payments larger than one transaction, split into batches of the measured maximum.
-- Salaries in stablecoins, so a worker is not exposed to the price of ADA.
 - An audit before mainnet, together with the audit of ContractsLibrary.
 
 ## DevEx feedback
@@ -289,11 +303,12 @@ accrued/
 The `on-chain/` directory contains the smart contract logic written in Aiken.
 
 - `payslip` pays a period and authorizes each claim for the holder of the payslip: [`spec/payslip.md`](spec/payslip.md).
-- `listing` is the payslip market. A seller lists a payslip with a price and a deadline. A buyer pays the price, of which the seller gets all but the 1% fee and the treasury gets the fee, and takes the payslip. Each buy checks that the payslip's vesting instance holds at least the price and leaves the buyer time to claim it: [`spec/listing.md`](spec/listing.md).
+- `listing` is the payslip market. A seller lists a payslip with a price and a deadline. A buyer pays the price, in the asset the payslip collects, and takes the payslip: the seller gets all but the 1% fee, plus the ADA the listing held, and the treasury gets the fee. Each buy checks that the payslip's vesting instance holds at least the price and leaves the buyer seven days to claim it: [`spec/listing.md`](spec/listing.md).
 
 ```bash
 just build-on-chain
 just test-on-chain
+just -f on-chain/Justfile mutate   # change one rule at a time and expect a test to fail
 ```
 
 </details>
@@ -316,9 +331,9 @@ just test-off-chain
 The `app/` directory is the web app, with a tab for each side. Connect a CIP-30 wallet such as Lace, with preprod selected in its network settings.
 
 - **Your payslips** lists the payslips the wallet holds in every payroll the browser knows: the one in `off-chain/settings.json`, the ones created here, and any payroll opened from a link with `?payroll=<id>`. Each payslip shows its salary accruing second by second, and **Claim** takes what has accrued: the wallet signs, and the salary and the payslip come back to it.
-- **Your payrolls** creates a payroll owned by the wallet and opens any payroll the browser knows. A payroll's view shows its parameters, whether its `payslip` credential is registered, and the link to share with employees. Its employer pays a period to a list of addresses, and recovers each salary left once the period's claim window closes. **Pay** is disabled while the payroll is paused.
-- **Sell the remainder**, on a payslip in **Your payslips**, lists what is left of it for sale at a price, fee included, open for 10 minutes, an hour or a day. A buy has to be valid one minute before the payslip's recovery time at the latest, so a listing closes then, and the button is gone after that moment.
-- **Market** lists the payslips for sale in every payroll the browser knows, with what is left in each one, when its period ends, the price, the 1% market fee and what the buyer pays. Below about 150 ADA the fee is under the lowest lovelace an output holds, so the treasury output carries that minimum and the buyer pays more than the price. **Buy** pays the seller and the treasury and moves the payslip to the wallet, where **Your payslips** claims it. The seller withdraws an open listing from the same tab.
+- **Your payrolls** creates a payroll owned by the wallet, which pays in tUSDM or ADA, and opens any payroll the browser knows. A payroll's view shows its parameters, whether its `payslip` credential is registered, and the link to share with employees. Its employer pays a period to a list of addresses, and recovers each salary left once the period's claim window closes. **Pay** is disabled while the payroll is paused.
+- **Sell the remainder**, on a payslip in **Your payslips**, lists what is left of it for sale at a price, fee included, open for 10 minutes, an hour or a day. A buyer needs seven days to claim after the buy, so a listing closes seven days before the payslip's recovery time. A payslip that cannot be sold says why.
+- **Market** lists the payslips for sale in every payroll the browser knows, with what is left in each one, when its period ends, the price, the 1% market fee, what the buyer pays and what the buyer earns. The treasury output needs 1.5 ADA, so a sale in a token adds that to the cost, and a sale in ADA below about 150 ADA costs the buyer more than the price. **Buy** pays the seller and the treasury and moves the payslip to the wallet, where **Your payslips** claims it. The seller withdraws an open listing from the same tab.
 
 ```bash
 just -f app/Justfile dev    # http://localhost:5180
@@ -331,17 +346,19 @@ The app reads chain data and submits through a proxy of the dev server: Koios by
 <details>
 <summary>contracts-library (beta) and the CLI</summary>
 
-The payroll is a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library) that holds its parameters: whether it is paused, the maximum salary per payslip and the minimum time the employee has to claim. Each salary is locked in a ContractsLibrary **vesting** instance. The Settings and vesting validators ship precompiled in `@contracts-library/meshjs`, so they aren't in `blueprint/plutus.json`. Run the payroll from the off-chain component:
+The payroll is a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library) that holds its parameters: whether it is paused, the asset it pays in, the maximum salary per payslip and the minimum time the employee has to claim. Each salary is locked in a ContractsLibrary **vesting** instance. The Settings and vesting validators ship precompiled in `@contracts-library/meshjs`, so they aren't in `blueprint/plutus.json`. Run the payroll from the off-chain component:
 
 ```bash
-just -f off-chain/Justfile settings-init 60000       # launch the payroll; this wallet is the employer
-just -f off-chain/Justfile pay <addr>:<lovelace>,... # pay a period; each employee gets a payslip
+just -f off-chain/Justfile settings-init 60000 tUSDM # launch the payroll; this wallet is the employer
+just -f off-chain/Justfile pay <addr>:<amount>,...   # pay a period, in millionths of a tUSDM or ADA
 just -f off-chain/Justfile list                      # the payslips this wallet holds
 just -f off-chain/Justfile claim                     # claim what they have accrued
 just -f off-chain/Justfile pause                     # new payments fail, claims keep working
 just -f off-chain/Justfile unpause
 just -f off-chain/Justfile recover <pay-tx-hash>     # after the claim window, recover the rest
 ```
+
+A payroll launched from the CLI has a claim window of two minutes, to try `recover`, so its payslips cannot be sold.
 
 The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
