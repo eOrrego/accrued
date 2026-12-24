@@ -158,7 +158,7 @@ fn valid_lock(
   expect locker == VerificationKey(employer)
   expect beneficiary == Script(own_policy)
   // P6
-  expect start_time < end_time && end_time < recovery_time
+  expect start_time < end_time && params.min_claim_window > 0
   expect recovery_time >= math.max(end_time, upper) + params.min_claim_window
   // P7
   expect [VestedAsset { policy, name: asset_name, total }] = bundle

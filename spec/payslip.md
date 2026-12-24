@@ -70,7 +70,7 @@ lock_ix: Int, slip_ix: Int }`, or `Burn`.
 | P3  | The transaction is signed by `employer`. |
 | P4  | Each `lock_ix` is an output with payment credential `Script(vesting_hash)`, stake credential `Script(payslip_name)` of that slip's payslip, an inline `VestingDatum` and no reference script. |
 | P5  | In that datum, `locker` is `VerificationKey(employer)` and `beneficiary` is `Script(own policy)`. |
-| P6  | The upper bound of the validity interval is finite, `start_time < end_time < recovery_time`, and `recovery_time >= max(end_time, upper bound) + min_claim_window`. |
+| P6  | The upper bound of the validity interval is finite, `start_time < end_time`, `min_claim_window > 0`, and `recovery_time >= max(end_time, upper bound) + min_claim_window`. |
 | P7  | The vesting bundle is a single entry of the pay asset with `0 < total <= max_per_payslip`. The output holds at least `total` of the pay asset and no other token. |
 | P8  | Each `slip_ix` is an output that pays exactly one payslip with its name to an address whose payment credential is a verification key. |
 | P9  | The transaction mints exactly one payslip per slip under the own policy, with no repeated `lock_ix` or `slip_ix`. |
@@ -140,8 +140,11 @@ CBOR tag of a constructor.
 
 - One payslip per employee and period is not enforced. An employer that pays
   twice pays twice.
-- Anyone can create UTxOs at an instance's address. Readers validate an
-  instance against P4 to P7 and ignore the rest.
+- Anyone can create UTxOs at an instance's address. Readers ignore an instance
+  that breaks P4 to P7 in a way its UTxO shows: its address, its parties, its
+  schedule, its tokens, or a balance below what its salary is still to accrue.
+  They do not compare it with the Settings values, which can change after a
+  payment.
 - The locked ADA is not delegated.
 - The employer is a single key.
 - A holder who claims part of a salary in a token builds the output that

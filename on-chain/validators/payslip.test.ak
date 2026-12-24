@@ -226,12 +226,27 @@ test rejects_period_without_length() fail {
   )
 }
 
-test rejects_recovery_equal_to_end() fail {
-  let params = PayrollParams { ..test_params(False), min_claim_window: 0 }
+test pay_accepts_shortest_window() {
+  let params = PayrollParams { ..test_params(False), min_claim_window: 1 }
   run_pay(
-    pay_with_datum(VestingDatum { ..vesting_datum(), recovery_time: end_time })
+    pay_with_datum(
+      VestingDatum { ..vesting_datum(), recovery_time: end_time + 1 },
+    )
       |> with_params(params),
   )
+}
+
+test rejects_payroll_without_claim_window() fail {
+  let params = PayrollParams { ..test_params(False), min_claim_window: 0 }
+  run_pay(pay_scenario() |> with_params(params))
+}
+
+test rejects_payroll_with_negative_claim_window() fail {
+  let params = PayrollParams {
+    ..test_params(False),
+    min_claim_window: -1_000_000,
+  }
+  run_pay(pay_scenario() |> with_params(params))
 }
 
 test rejects_short_recovery_window() fail {
