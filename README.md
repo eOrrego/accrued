@@ -160,6 +160,7 @@ Built for the Cardano DevX Hackathon 2026, from 10 to 13 December, and developed
 
 - Runs on preprod: payrolls, payments, claims, pause, recovery and the payslip market, in ADA and in a token, and a payroll that two of three members approve. [`docs/preprod.md`](docs/preprod.md) lists a transaction for each step.
 - Tested: `just test` builds every component and runs the validators' tests, written rule by rule against [`spec/payslip.md`](spec/payslip.md) and [`spec/listing.md`](spec/listing.md), the off-chain and app tests, and end-to-end tests on a local devnet that pay, claim, pause, sell a payslip and recover, in ADA, in a token and with the signatures of a team. The CI runs the same on every push.
+- Not run yet: a payroll in tUSDM on preprod, because its faucet has not delivered, and a transaction of these contracts signed with Lace. The runs in a token use a test token of our own, and the ones from the app sign with test wallets.
 - Providers: Koios, which needs no key, or Demeter's Blockfrost-compatible API with a key. Both are tested on preprod from the CLI and from the app, except a submission from the app through Demeter. The hosted demo uses Koios.
 - Not audited, and neither is ContractsLibrary, which is pre-release. *Security* lists the known limits.
 
