@@ -10,7 +10,7 @@ import {
 import { cancelParts, slotStart, type VestingDatum } from "@contracts-library/meshjs";
 
 import { approvalParts, type Employer, registerTeamParts, type Team } from "./employer.js";
-import { mergeParts } from "./parts.js";
+import { mergeParts, withDeadline } from "./parts.js";
 import {
   claimWithPayslipParts,
   type Employee,
@@ -66,13 +66,25 @@ export function payUntil(
 }
 
 /**
- * The most employees one payment of a period pays. On a devnet, one
+ * The most employees one payment of a payroll with one key pays. On a devnet, one
  * transaction fits 28 in ADA before its scripts exceed the memory a
  * transaction may use, and 26 in tUSDM before it exceeds the size, as
  * limits.integration.test.ts measures. The limit leaves room for a larger
  * transaction context, such as a wallet that spends more inputs.
  */
 export const MAX_EMPLOYEES_PER_PAYMENT = 24;
+
+/**
+ * The most employees one payment of a team pays. The script of the team and
+ * the signatures of its approvals take room in the transaction, and with ten
+ * members who all approve it fits 22 in tUSDM.
+ */
+export const MAX_EMPLOYEES_PER_TEAM_PAYMENT = 20;
+
+/** maxEmployees returns the most employees that one payment of `employer` pays. */
+export function maxEmployees(employer: Employer): number {
+  return employer.kind === "team" ? MAX_EMPLOYEES_PER_TEAM_PAYMENT : MAX_EMPLOYEES_PER_PAYMENT;
+}
 
 /** An instance of a payment that the employer can recover, with its datum. */
 export type Recoverable = { instance: UTxO; datum: VestingDatum };
@@ -138,7 +150,7 @@ export class Payroll {
    */
   async pay(
     employees: Employee[],
-    options: { startTime?: number; periodMs?: number; approvalMs?: number } = {},
+    options: { startTime?: number; periodMs?: number } = {},
   ): Promise<{ built: BuiltTx; slips: ReturnType<typeof payParts>["slips"] }> {
     const { utxo: settingsUtxo, state } = await this.settings.fetch();
     const seed = await this.seed();
@@ -155,7 +167,7 @@ export class Payroll {
       employees,
       startTime,
       periodMs,
-      until: payUntil(now, startTime + periodMs, this.employer, options.approvalMs),
+      until: payUntil(now, startTime + periodMs, this.employer, this.input.approvalMs),
       params: state.params,
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });
@@ -230,7 +242,11 @@ export class Payroll {
       cancelParts({ vestingUtxo: instance, datum, validFrom, authorizer: { manual: true } }),
       approvalParts(this.employer, this.approvers),
     );
-    return this.builder.build(parts, { payer: this.input.wallet });
+    const limited =
+      this.employer.kind === "team"
+        ? withDeadline(parts, validFrom + (this.input.approvalMs ?? TEAM_APPROVAL_MS))
+        : parts;
+    return this.builder.build(limited, { payer: this.input.wallet });
   }
 
   /** seed returns the wallet UTxO with the most lovelace, as a Mesh UTxO. */

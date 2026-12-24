@@ -1,4 +1,4 @@
-import type { PartEntry, TxPart } from "@meshsdk/core";
+import { type PartEntry, type TxPart, validity } from "@meshsdk/core";
 
 /**
  * mergeParts joins the parts of several actions into the parts of one
@@ -41,6 +41,17 @@ export function mergeParts(...lists: PartEntry[][]): TxPart[] {
   };
   lists.forEach(visit);
   return merged;
+}
+
+/**
+ * withDeadline makes `until` the last valid moment of the transaction of
+ * `parts`, in POSIX milliseconds. Parts that already have one keep it.
+ */
+export function withDeadline(parts: TxPart[], until: number): TxPart[] {
+  const limit = parts.find((part) => part.kind === "validity");
+  if (limit === undefined) return [...parts, validity({ until })];
+  if (limit.until !== undefined || limit.invalidHereafter !== undefined) return parts;
+  return parts.map((part) => (part === limit ? { ...limit, until } : part));
 }
 
 /** stableJson renders a withdrawal's script as a key, with bigints as strings. */

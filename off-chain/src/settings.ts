@@ -29,7 +29,7 @@ import {
 
 import { findSettingsUtxo, type PayrollProvider, type SettingsRef } from "./contract.js";
 import { approvalParts, type Employer, employerCredential } from "./employer.js";
-import { mergeParts } from "./parts.js";
+import { mergeParts, withDeadline } from "./parts.js";
 import { ADA, type PayAsset } from "./pay-asset.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
@@ -269,13 +269,23 @@ export type SettingsInput = {
    * approve the transactions, as many as the team requires.
    */
   approvers?: string[];
+  /**
+   * How long the members of a team have to approve a transaction, unless it is
+   * a proposal: `TEAM_APPROVAL_MS` unless given. The ledger refuses a moment
+   * further ahead than it can tell the time of, which on a devnet is minutes.
+   */
+  approvalMs?: number;
 };
 
-/**
- * How long the members of a team have to approve a payment or a proposal. A
- * proposal can be applied once this time and the apply delay have passed.
- */
+/** How long the members of a team have to approve a transaction that is not a proposal, unless given. */
 export const TEAM_APPROVAL_MS = 60 * 60_000;
+
+/**
+ * How long the members of a team have to approve a proposal. It is shorter
+ * than `TEAM_APPROVAL_MS` because a pause can be applied only once this time
+ * and the apply delay have passed.
+ */
+export const TEAM_PROPOSAL_MS = 15 * 60_000;
 
 /**
  * Build the transaction that launches a new Settings instance owned by
@@ -318,13 +328,16 @@ export async function launchSettings(
     networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
     minUtxoLovelace: SETTINGS_LOVELACE,
   });
-  const built = await builder.build(
-    [
-      mergeParts(parts, approvalParts(employer, input.approvers)),
-      input.extraParts?.(deployment) ?? [],
-    ],
-    { payer: input.wallet },
+  const all = mergeParts(
+    parts,
+    approvalParts(employer, input.approvers),
+    input.extraParts?.(deployment) ?? [],
   );
+  const limited =
+    employer.kind === "team"
+      ? withDeadline(all, (await chainTime(input.provider)) + (input.approvalMs ?? TEAM_APPROVAL_MS))
+      : all;
+  const built = await builder.build(limited, { payer: input.wallet });
   return { built, deployment };
 }
 
@@ -362,14 +375,14 @@ export class ProtocolSettings {
   /**
    * Build the transaction that proposes `params` as the new payroll
    * parameters, valid from `now` (default: the chain's) for `ttlMs`, by default
-   * `PROPOSE_TTL_MS`, or `TEAM_APPROVAL_MS` when a team has to approve. Returns
+   * `PROPOSE_TTL_MS`, or `TEAM_PROPOSAL_MS` when a team has to approve. Returns
    * the built, UNSIGNED transaction and the earliest time (POSIX ms) it can be
    * applied.
    */
   async proposeParams(
     params: PayrollParams,
     now?: number,
-    ttlMs = this.deployment.employer.kind === "team" ? TEAM_APPROVAL_MS : PROPOSE_TTL_MS,
+    ttlMs = this.deployment.employer.kind === "team" ? TEAM_PROPOSAL_MS : PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
@@ -387,7 +400,7 @@ export class ProtocolSettings {
       proposeAuth: employerCredential(this.deployment.employer),
       authorizer: { manual: true },
     });
-    const built = await this.builder.build(this.approved(parts), { payer: this.input.wallet });
+    const built = await this.builder.build(this.approved(parts, validFrom), { payer: this.input.wallet });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
 
@@ -407,11 +420,15 @@ export class ProtocolSettings {
       applyAuth: employerCredential(this.deployment.employer),
       authorizer: { manual: true },
     });
-    return this.builder.build(this.approved(parts), { payer: this.input.wallet });
+    return this.builder.build(this.approved(parts, validFrom), { payer: this.input.wallet });
   }
 
-  /** approved adds the employer's approval to the parts of a Settings change. */
-  private approved(parts: PartEntry[]): PartEntry[] {
-    return mergeParts(parts, approvalParts(this.deployment.employer, this.input.approvers));
+  /** approved adds the employer's approval to the parts of a Settings change built at `now`. */
+  private approved(parts: PartEntry[], now: number): PartEntry[] {
+    const { employer } = this.deployment;
+    const all = mergeParts(parts, approvalParts(employer, this.input.approvers));
+    return employer.kind === "team"
+      ? withDeadline(all, now + (this.input.approvalMs ?? TEAM_APPROVAL_MS))
+      : all;
   }
 }

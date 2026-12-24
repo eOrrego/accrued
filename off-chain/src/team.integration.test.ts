@@ -90,7 +90,7 @@ const PARAMS: PayrollParams = {
     await send(await (await builder.build(funds, { payer: ana.wallet })).sign());
 
     const team = teamOf(2, [ana.key, bruno.key, carla.key]);
-    const input = { provider, wallet: ana.wallet, network, approvers: [ana.key, bruno.key] };
+    const input = { provider, wallet: ana.wallet, network, approvers: [ana.key, bruno.key], approvalMs: 40_000 };
 
     // 1. The team registers once, with a transaction that needs no approval,
     // and then launches the payroll.
@@ -107,7 +107,7 @@ const PARAMS: PayrollParams = {
       const read = (key: string) => readApproval(received, deployment, key, network);
       const approval = read(bruno.key);
       expect(() => read(carla.key)).toThrow(/does not ask for the signature/);
-      expect(() => read(ana.key)).toThrow(/spends funds of this wallet/);
+      expect(() => read(ana.key)).toThrow(/signature that spends funds/);
       await received.sign({ signers: bruno.wallet });
       expect(received.missing).toEqual([]);
       await send(received);
@@ -122,7 +122,6 @@ const PARAMS: PayrollParams = {
     const pay = await payroll.pay([{ address: employee.address, amount: 20_000_000n }], {
       startTime,
       periodMs: 5_000,
-      approvalMs: 40_000,
     });
     expect(await approve(pay.built)).toEqual({
       kind: "pay",
@@ -173,9 +172,14 @@ const PARAMS: PayrollParams = {
       kind: "propose",
       params: paused,
       applyAfter: pause.applyAfter,
+      before: { params: PARAMS, pending: null },
     });
     await waitUntil(provider, pause.applyAfter);
-    expect(await approve(await payroll.settings.apply())).toEqual({ kind: "apply", params: paused });
+    expect(await approve(await payroll.settings.apply())).toEqual({
+      kind: "apply",
+      params: paused,
+      before: { params: PARAMS, pending: { params: paused, applyAfter: pause.applyAfter } },
+    });
     await expect(
       payroll.pay([{ address: employee.address, amount: 5_000_000n }]),
     ).rejects.toThrow(/mint "payslips": script evaluation failed/);

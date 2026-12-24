@@ -124,9 +124,17 @@ ledger checks withdrawals before certificates, so the credential of a team is
 registered in an earlier transaction than its first approval.
 
 The off-chain code names the members who approve as required signers. A member
-reads the transaction before signing it, and `readApproval` refuses one that
-does anything besides a single action of the payroll, or that spends from the
-wallet of the member.
+reads the transaction before signing it, and `readApproval` refuses one that:
+
+- does anything besides a single action of the payroll;
+- still misses a signature that does more than approve, such as one that spends
+  from another address of the member's wallet;
+- pays a payslip with two locks, or with a lock that holds another amount than
+  its datum says;
+- never expires, or has a fee over 5 ADA.
+
+It reads the body of the transaction and not its redeemers, because a signature
+covers only the body.
 
 ## Transactions
 
@@ -167,6 +175,11 @@ CBOR tag of a constructor.
 - The locked ADA is not delegated.
 - The members of a team, and how many of them approve, never change. A team that
   changes launches another payroll.
+- The ledger accepts a withdrawal only for the whole balance of its account, and
+  the off-chain code always withdraws zero. Someone who gives up the 500 ADA
+  deposit of a stake pool can send it to the account of a payroll or of a team
+  as its reward. Claims, or the actions of that team, then wait for a
+  transaction that withdraws that balance. The contracts accept one.
 - A holder who claims part of a salary in a token builds the output that
   returns the rest. The contract fixes the salary left in it and not its
   lovelace, so a holder can take the lovelace above the ledger's minimum
