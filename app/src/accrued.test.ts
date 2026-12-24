@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VestingDatum } from "@contracts-library/meshjs";
-import { accruedAmount, claimableAt, earnedAt, missesOther, periodPosition, scheduleOf } from "./accrued";
+import { accruedAmount } from "accrued-off-chain";
+import { claimableAt, earnedAt, missesOther, periodPosition, scheduleOf } from "./accrued";
 
 const credential = { kind: "script", hash: "00".repeat(28) } as const;
 
@@ -30,6 +31,15 @@ describe("accruedAmount", () => {
 
   it("is zero right after a claim took everything accrued", () => {
     expect(accruedAmount(datum, 5_000_000n, 1_060_000)).toBe(0n);
+  });
+
+  it("leaves in ADA the lovelace the output needs until the period ends", () => {
+    // At 90%, 1 ADA is still to accrue, and the output needs 1.5 ADA.
+    expect(accruedAmount(datum, 2_000_000n, 1_108_000)).toBe(500_000n);
+    expect(accruedAmount(datum, 1_500_000n, 1_108_000)).toBe(0n);
+    expect(accruedAmount(datum, 1_500_000n, 1_120_000)).toBe(1_500_000n);
+    expect(claimableAt(schedule, 1_500_000n, 1_108_000)).toBe(0);
+    expect(claimableAt(schedule, 1_500_000n, 1_120_000)).toBe(1_500_000);
   });
 });
 

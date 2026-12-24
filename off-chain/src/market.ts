@@ -13,7 +13,7 @@ import {
 } from "./listing.js";
 import type { PayAsset } from "./pay-asset.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
-import { chainTime, type SettingsInput } from "./settings.js";
+import { chainTime, readTime, type SettingsInput } from "./settings.js";
 
 // The payslip market of one payroll, seen from one wallet. It reads the open
 // listings with the instance each payslip collects, and builds the listing,
@@ -22,19 +22,24 @@ import { chainTime, type SettingsInput } from "./settings.js";
 /** An open listing with the instance its payslip collects, or null when none is found. */
 export type MarketListing = OpenListing & { instance: ListedInstance | null };
 
-/** The market of the payroll whose payslips have the policy `payslipPolicy`. */
+/**
+ * The market of the payroll whose payslips have the policy `payslipPolicy` and
+ * whose employer has the payment key `employerKeyHash`.
+ */
 export class Market {
   readonly script: PlutusScript;
   readonly address: string;
   readonly protocol: ListingProtocol;
   private readonly input: Pick<SettingsInput, "provider" | "wallet" | "network"> & {
     payslipPolicy: string;
+    employerKeyHash: string;
   };
   private readonly builder: TxBuilder;
 
   constructor(
     input: Pick<SettingsInput, "provider" | "wallet" | "network"> & {
       payslipPolicy: string;
+      employerKeyHash: string;
       protocol?: ListingProtocol;
     },
   ) {
@@ -48,12 +53,13 @@ export class Market {
   /** listings returns the open listings of the market, each with the instance its payslip collects. */
   async listings(): Promise<MarketListing[]> {
     const fetch = (address: string) => this.input.provider.fetchAddressUTxOs(address);
-    const { payslipPolicy } = this.input;
+    const { payslipPolicy, employerKeyHash } = this.input;
     const open = await listings(this.builder, this.script, payslipPolicy, fetch);
+    const now = await readTime(this.input.provider);
     return Promise.all(
       open.map(async (listing) => ({
         ...listing,
-        instance: await findInstance(this.builder, payslipPolicy, listing, fetch),
+        instance: await findInstance(this.builder, payslipPolicy, employerKeyHash, listing, now, fetch),
       })),
     );
   }

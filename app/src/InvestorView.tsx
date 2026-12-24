@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  accruedAmount,
   describeAsset,
   fixedAmount,
   formatAmount,
@@ -10,7 +11,7 @@ import {
   quantityIn,
   type SettingsDeployment,
 } from "accrued-off-chain";
-import { accruedAmount, scheduleOf } from "./accrued";
+import { scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { Reading, Receipt } from "./Feedback";
 import { buyBlocked, buyCost, costText } from "./market";
@@ -46,7 +47,7 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
     () =>
       payrolls.map((deployment) => {
         const payroll = new Payroll({ provider, wallet: wallet.api, network: NETWORK, deployment });
-        return new Market({ provider, wallet: wallet.api, network: NETWORK, payslipPolicy: payroll.policy });
+        return new Market({ provider, wallet: wallet.api, network: NETWORK, payslipPolicy: payroll.policy, employerKeyHash: payroll.employerKeyHash });
       }),
     [payrolls, provider, wallet],
   );

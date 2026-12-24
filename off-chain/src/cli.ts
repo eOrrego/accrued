@@ -19,6 +19,7 @@ import { ADA, formatAmount, PREPROD_ASSETS, quantityIn } from "./pay-asset.js";
 import { launchPayroll } from "./payroll.js";
 import type { Employee } from "./payslip.js";
 import { chainTime, DEFAULT_PAYROLL_PARAMS, type PayrollParams } from "./settings.js";
+import { accruedAmount } from "./vesting-datum.js";
 
 // Runnable entry point for `just dev` / `npm start` and the payroll commands.
 // It submits real transactions when the blueprint is bundled and the required
@@ -42,10 +43,8 @@ const describeParams = (params: PayrollParams): string =>
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** What an instance still holds of the asset it pays, with its ticker. */
-const heldIn = (instance: UTxO, datum: VestingDatum) => {
-  const [asset] = datum.vesting;
-  return formatAmount(quantityIn(instance.output.amount, asset), asset);
-};
+const heldBy = (instance: UTxO, datum: VestingDatum) => quantityIn(instance.output.amount, datum.vesting[0]);
+const heldIn = (instance: UTxO, datum: VestingDatum) => formatAmount(heldBy(instance, datum), datum.vesting[0]);
 
 async function printStatus(): Promise<void> {
   if (bundledBlueprint === null) {
@@ -145,8 +144,11 @@ async function setPaused(paused: boolean): Promise<void> {
   const { settings } = payroll;
   // The settings validator rejects a proposal that doesn't change the value.
   const state = await settings.read();
-  if (state.params.paused === paused && state.pending === null) {
+  if (state.params.paused === paused) {
     console.log(`Already paused = ${paused}; nothing to do.`);
+    if (state.pending !== null) {
+      console.log("A change is proposed, and it takes no effect until it is applied.");
+    }
     return;
   }
   let applyAfter: number;
@@ -233,12 +235,22 @@ async function claim(unit?: string): Promise<void> {
         : `payslip ${unit} cannot be claimed because this wallet does not hold it`,
     );
   }
-  for (const payslip of found) {
+  for (const { instance } of found) {
+    // Each claim moves every payslip of the wallet UTxO it spends.
+    const { txHash, outputIndex } = instance.input;
+    const payslip = (await payroll.payslips()).find(
+      (p) => p.instance.input.txHash === txHash && p.instance.input.outputIndex === outputIndex,
+    );
+    if (payslip === undefined) continue;
     const now = await chainTime(provider);
     if (now < payslip.datum.startTime) {
       console.log(
         `payslip ${payslip.unit} cannot be claimed yet because its period starts at ${iso(payslip.datum.startTime)}`,
       );
+      continue;
+    }
+    if (accruedAmount(payslip.datum, heldBy(payslip.instance, payslip.datum), now) === 0n) {
+      console.log(`payslip ${payslip.unit} cannot be claimed yet because nothing more has accrued`);
       continue;
     }
     const built = await payroll.claim(payslip);

@@ -26,7 +26,7 @@ import { bundledBlueprint, findValidator } from "./contract.js";
 import { type PayAsset, quantityIn, sameAsset, valueOf } from "./pay-asset.js";
 import { lockAddress } from "./payslip.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
-import { decodeVestingDatum, vestingHash } from "./vesting-datum.js";
+import { decodeVestingDatum, holdsUnaccrued, isPayableInstance, vestingHash } from "./vesting-datum.js";
 
 // The payslip market around the `listing` validator. A seller lists a payslip
 // at the market address with a price and a deadline. A buyer pays the seller
@@ -230,14 +230,20 @@ export function isCollectableInstance(
 
 /**
  * findInstance returns the instance the listed payslip collects, read at its
- * lock address with `fetchAddressUTxOs`, or null when no UTxO there passes
- * `isCollectableInstance`. With several, it returns the one that holds the
- * most of the price's asset.
+ * lock address with `fetchAddressUTxOs`, or null when none is found. With
+ * several, it returns the one that holds the most of the price's asset.
+ *
+ * The instance passes `isCollectableInstance`, which the buy needs, and also
+ * the checks of `payslips` at `now`, so the buyer finds it later among the
+ * payslips of the wallet. A seller can create an instance that passes only the
+ * first and recover it when nobody claims it.
  */
 export async function findInstance(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
   payslipPolicy: string,
+  employerKeyHash: string,
   open: OpenListing,
+  now: number,
   fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
 ): Promise<ListedInstance | null> {
   const { payslipName, priceAsset } = open.listing;
@@ -252,6 +258,8 @@ export async function findInstance(
       continue;
     }
     if (!isCollectableInstance(utxo, datum, payslipPolicy, open.listing)) continue;
+    if (!isPayableInstance(utxo, datum, payslipPolicy, employerKeyHash)) continue;
+    if (!holdsUnaccrued(utxo, datum, now)) continue;
     if (!best || held(utxo) > held(best.utxo)) {
       best = { utxo, datum };
     }

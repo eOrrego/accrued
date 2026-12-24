@@ -21,6 +21,7 @@ import {
 } from "./payslip.js";
 import {
   chainTime,
+  readTime,
   launchSettings,
   type PayrollParams,
   ProtocolSettings,
@@ -88,13 +89,15 @@ export class Payroll {
   readonly settings: ProtocolSettings;
   readonly payslip: PlutusScript;
   readonly policy: string;
+  readonly employerKeyHash: string;
   private readonly input: SettingsInput & { deployment: SettingsDeployment };
   private readonly builder: TxBuilder;
 
   constructor(input: SettingsInput & { deployment: SettingsDeployment }) {
     this.input = input;
     this.settings = new ProtocolSettings(input);
-    this.payslip = payslipScript(this.settings.ref, input.deployment.authKeyHash);
+    this.employerKeyHash = input.deployment.authKeyHash;
+    this.payslip = payslipScript(this.settings.ref, this.employerKeyHash);
     this.policy = payslipPolicy(this.payslip);
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
   }
@@ -121,7 +124,7 @@ export class Payroll {
       payslip: this.payslip,
       settingsUtxo,
       seed,
-      employerKeyHash: this.input.deployment.authKeyHash,
+      employerKeyHash: this.employerKeyHash,
       employees,
       startTime,
       periodMs,
@@ -138,8 +141,9 @@ export class Payroll {
     return payslips(
       this.builder,
       this.payslip,
-      this.input.deployment.authKeyHash,
+      this.employerKeyHash,
       utxos.map(toMeshUtxo),
+      await readTime(this.input.provider),
       (address) => this.input.provider.fetchAddressUTxOs(address),
     );
   }
@@ -174,7 +178,7 @@ export class Payroll {
         const datum = readVestingDatum(instance);
         if (
           datum &&
-          isPayableInstance(instance, datum, this.policy, this.input.deployment.authKeyHash)
+          isPayableInstance(instance, datum, this.policy, this.employerKeyHash)
         ) {
           found.push({ instance, datum });
         }

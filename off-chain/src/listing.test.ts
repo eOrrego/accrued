@@ -66,9 +66,12 @@ const listingUtxo = utxo(
 );
 const open: OpenListing = { utxo: listingUtxo, listing: listingTerms, unit };
 
+const EMPLOYER_KEY = "e0".repeat(28);
+// Halfway through the period of vestingDatum().
+const NOW = END - 60_000;
 const vestingDatum = (overrides: Partial<VestingDatum> = {}): VestingDatum => ({
   beneficiary: { kind: "script", hash: POLICY },
-  locker: { kind: "key", hash: "e0".repeat(28) },
+  locker: { kind: "key", hash: EMPLOYER_KEY },
   vesting: [{ policyId: "", assetName: "", total: 50_000_000n }],
   startTime: END - 120_000,
   endTime: END,
@@ -172,13 +175,33 @@ describe("listing", () => {
     const otherPayslip = instanceUtxo(vestingDatum(), 80_000_000n, lockAddress(builder, "ee".repeat(28)));
     const genuine = instanceUtxo();
     const richer = instanceUtxo(vestingDatum(), 55_000_000n);
-    const found = await findInstance(builder, POLICY, open, async (address) =>
+    const found = await findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async (address) =>
       address === lockAddress(builder, name)
         ? [forged, tokens, short, noDatum, otherPayslip, richer, genuine]
         : [],
     );
     expect(found?.utxo).toEqual(richer);
-    expect(await findInstance(builder, POLICY, open, async () => [forged, short])).toBeNull();
+    expect(await findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async () => [forged, short])).toBeNull();
+  });
+
+  it("findInstance skips a richer instance that the buyer would not find among their payslips", async () => {
+    // The seller can create any of these at the payslip's address, and recover the first two.
+    const seller = instanceUtxo(vestingDatum({ locker: { kind: "key", hash: SELLER_KEY } }), 90_000_000n);
+    const withToken = utxo(
+      lockAddress(builder, name),
+      [["lovelace", 90_000_000n], ["c1".repeat(28), 1n]],
+      serializeData(vestingDatumToData(vestingDatum())),
+    );
+    const neverAccrues = instanceUtxo(
+      vestingDatum({ vesting: [{ policyId: "", assetName: "", total: 200_000_000n }] }),
+      90_000_000n,
+    );
+    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async () => utxos);
+    const genuine = instanceUtxo();
+    for (const forged of [seller, withToken, neverAccrues]) {
+      expect(await find([forged])).toBeNull();
+      expect((await find([forged, genuine]))?.utxo).toEqual(genuine);
+    }
   });
 
   it("findInstance keeps an instance in the price's token and skips one in ADA [M4]", async () => {
@@ -190,7 +213,7 @@ describe("listing", () => {
         serializeData(vestingDatumToData(vestingDatum({ vesting }))),
       );
     const priced = { ...open, listing: { ...listingTerms, priceAsset: USD } };
-    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, priced, async () => utxos);
+    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, EMPLOYER_KEY, priced, NOW, async () => utxos);
     expect((await find([instanceUtxo(), holding(39_999_999n), holding(40_000_000n)]))?.utxo).toEqual(
       holding(40_000_000n),
     );

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  accruedAmount,
   describeAsset,
   fixedAmount,
   formatAmount,
+  isAda,
   Market,
+  MIN_OUTPUT_LOVELACE,
   Payroll,
   type Payslip,
   type PayrollProvider,
   quantityIn,
   type SettingsDeployment,
 } from "accrued-off-chain";
-import { accruedAmount, claimableAt, missesOther, scheduleOf } from "./accrued";
+import { claimableAt, missesOther, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { preview, Reading, Receipt } from "./Feedback";
 import { buyCost, latestDeadline, LISTING_OPTIONS, readListing, sellBlocked } from "./market";
@@ -139,6 +142,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
         wallet: wallet.api,
         network: NETWORK,
         payslipPolicy: payroll.policy,
+        employerKeyHash: payroll.employerKeyHash,
       });
       const built = await market.list(slip.unit, price, priceAsset, deadline);
       const txHash = await submitWithWallet(built, wallet, provider, (step) =>
@@ -230,7 +234,9 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                       : now < startTime
                         ? "You can claim once the salary starts accruing."
                         : accruing && inInstance > 0n
-                          ? "Wait for more salary to accrue before claiming again."
+                          ? isAda(asset) && inInstance <= MIN_OUTPUT_LOVELACE
+                            ? `The last ${formatAmount(inInstance, asset)} can be claimed when the period ends.`
+                            : "Wait for more salary to accrue before claiming again."
                           : "No salary left to claim."}
                   </p>
                   <button onClick={() => void claim(row)} disabled={busy !== null || claimable === 0n}>

@@ -60,6 +60,15 @@ export async function chainTime(fetcher: IFetcher): Promise<number> {
 }
 
 /**
+ * The time to check instances at when reading them: the later of the chain's
+ * time and the local clock. A provider can report a block older than the last
+ * claim, and an instance would seem to hold less than its salary needs.
+ */
+export async function readTime(fetcher: IFetcher): Promise<number> {
+  return Math.max(Date.now(), await chainTime(fetcher));
+}
+
+/**
  * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
  * the key that may propose and apply changes, and the apply delay. Persist it
  * (see `saveDeployment` in ./node.ts); the payroll is bound to it.

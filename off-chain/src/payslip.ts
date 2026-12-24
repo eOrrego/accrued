@@ -29,7 +29,7 @@ import { bundledBlueprint, findValidator, type SettingsRef } from "./contract.js
 import { mergeParts } from "./parts.js";
 import { formatAmount, lockFloor, valueOf } from "./pay-asset.js";
 import type { PayrollParams } from "./settings.js";
-import { isPayableInstance, readVestingDatum, vestingHash } from "./vesting-datum.js";
+import { holdsUnaccrued, isPayableInstance, readVestingDatum, vestingHash } from "./vesting-datum.js";
 
 // The payroll's transactions around the `payslip` validator. Paying a period
 // mints one payslip per employee and locks each salary in a linear vesting
@@ -224,6 +224,9 @@ export function payParts(input: PayInput): {
  * payslip. The payslip returns to the payer with the change. While some salary
  * is still to accrue in a token, the instance keeps the lovelace that its
  * output needs, and the last claim takes it.
+ *
+ * It throws when the instance holds less than the salary is still to accrue,
+ * because the holder would add the difference.
  */
 export function claimWithPayslipParts(input: {
   payslip: PlutusScript;
@@ -233,6 +236,11 @@ export function claimWithPayslipParts(input: {
   validFrom: number;
 }): PartEntry[] {
   const { payslip, instance, datum, holding, validFrom } = input;
+  if (!holdsUnaccrued(instance, datum, validFrom)) {
+    throw new Error(
+      "the salary cannot be claimed because its instance holds less than what is still to accrue",
+    );
+  }
   return mergeParts(
     claimParts({
       vestingUtxo: instance,
@@ -249,16 +257,18 @@ export function claimWithPayslipParts(input: {
  * payslips finds, among `walletUtxos`, the payslips of the payroll and the
  * vesting instance each one can claim. For each payslip it reads the UTxOs at
  * the payslip's lock address with `fetchAddressUTxOs`, and keeps those whose
- * datum decodes as a vesting datum and passes `isPayableInstance`.
+ * datum decodes as a vesting datum, passes `isPayableInstance` and holds what
+ * its salary is still to accrue at `now`.
  *
- * A UTxO at a lock address without a datum, with another datum, or with a
- * schedule the payroll does not create is skipped.
+ * A UTxO at a lock address without a datum, with another datum, with a
+ * schedule the payroll does not create or with too little salary is skipped.
  */
 export async function payslips(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
   payslip: PlutusScript,
   employerKeyHash: string,
   walletUtxos: UTxO[],
+  now: number,
   fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
 ): Promise<Payslip[]> {
   const policy = payslipPolicy(payslip);
@@ -271,7 +281,8 @@ export async function payslips(
       const name = unit.slice(policy.length);
       for (const instance of await fetchAddressUTxOs(lockAddress(txBuilder, name))) {
         const datum = readVestingDatum(instance);
-        if (datum && isPayableInstance(instance, datum, policy, employerKeyHash)) {
+        if (!datum || !isPayableInstance(instance, datum, policy, employerKeyHash)) continue;
+        if (holdsUnaccrued(instance, datum, now)) {
           found.push({ unit, holding, instance, datum });
         }
       }

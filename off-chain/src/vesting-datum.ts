@@ -1,7 +1,7 @@
 import { deserializeAddress, deserializeDatum, resolveScriptHash, type UTxO } from "@meshsdk/core";
-import { type Credential, type VestingDatum, vestingScript } from "@contracts-library/meshjs";
+import { type Credential, type VestingDatum, vestedQuantity, vestingScript } from "@contracts-library/meshjs";
 
-import { unitOf } from "./pay-asset.js";
+import { isAda, MIN_OUTPUT_LOVELACE, quantityIn, unitOf } from "./pay-asset.js";
 
 // Reading the vesting instances a period payment creates. Each instance is a
 // UTxO at the linear vesting script of @contracts-library/meshjs, staked to
@@ -106,6 +106,41 @@ export function isPayableInstance(
   return utxo.output.amount.every(
     (a) => a.unit === "lovelace" || a.unit === unit || BigInt(a.quantity) === 0n,
   );
+}
+
+/** unaccruedAt returns how much of the salary of `datum` is still to accrue at `at`. */
+function unaccruedAt(datum: VestingDatum, at: number): bigint {
+  const [{ total }] = datum.vesting;
+  return total - vestedQuantity(total, datum.startTime, datum.endTime, at);
+}
+
+/**
+ * holdsUnaccrued reports whether `utxo`, holding `datum`, has at least what its
+ * salary is still to accrue at `at`. Every instance of a payment does, also
+ * after partial claims, because a claim leaves that much. A claim on one that
+ * holds less has to add the difference from the wallet of the holder.
+ */
+export function holdsUnaccrued(utxo: UTxO, datum: VestingDatum, at: number): boolean {
+  return quantityIn(utxo.output.amount, datum.vesting[0]) >= unaccruedAt(datum, at);
+}
+
+/**
+ * accruedAmount returns how much the holder of a payslip can claim at `now`
+ * from its instance, which holds `inInstance` of the salary's asset: what the
+ * schedule of `datum` has accrued so far, less what earlier claims took. A
+ * salary in ADA leaves the lovelace that its output needs until the period
+ * ends.
+ *
+ * It is 0n before the period starts, and everything left in the instance once
+ * the period ends.
+ */
+export function accruedAmount(datum: VestingDatum, inInstance: bigint, now: number): bigint {
+  const [salary] = datum.vesting;
+  if (salary === undefined || now < datum.startTime) return 0n;
+  const unaccrued = unaccruedAt(datum, now);
+  const floor = isAda(salary) && unaccrued > 0n ? MIN_OUTPUT_LOVELACE : 0n;
+  const claimable = inInstance - (unaccrued > floor ? unaccrued : floor);
+  return claimable > 0n ? claimable : 0n;
 }
 
 /**

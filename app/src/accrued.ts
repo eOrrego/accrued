@@ -1,22 +1,5 @@
-import { vestedQuantity, type VestingDatum } from "@contracts-library/meshjs";
-import type { PayAsset } from "accrued-off-chain";
-
-/**
- * accruedAmount returns how much the holder of a payslip can claim at `now`
- * from its instance, which holds `inInstance` of the salary's asset: what the
- * schedule of `datum` has accrued so far, less what earlier claims took. The
- * view calls it every second with the local clock, without reading the chain.
- *
- * It is 0n before the period starts, and everything left in the instance once
- * the period ends.
- */
-export const accruedAmount = (datum: VestingDatum, inInstance: bigint, now: number): bigint => {
-  const [salary] = datum.vesting;
-  if (salary === undefined || now < datum.startTime) return 0n;
-  const stillLocked = salary.total - vestedQuantity(salary.total, datum.startTime, datum.endTime, now);
-  const claimable = inInstance - stillLocked;
-  return claimable > 0n ? claimable : 0n;
-};
+import type { VestingDatum } from "@contracts-library/meshjs";
+import { isAda, MIN_OUTPUT_LOVELACE, type PayAsset } from "accrued-off-chain";
 
 /** The schedule of a salary: its asset, its total and when it starts and stops accruing. */
 export type Schedule = { asset: PayAsset; total: bigint; startTime: number; endTime: number };
@@ -45,8 +28,11 @@ export const earnedAt = ({ total, startTime, endTime }: Schedule, now: number): 
  * `inInstance` of the salary's asset, with the fraction of a unit that the
  * chain rounds down.
  */
-export const claimableAt = (schedule: Schedule, inInstance: bigint, now: number): number =>
-  Math.max(0, Number(inInstance) - (Number(schedule.total) - earnedAt(schedule, now)));
+export const claimableAt = (schedule: Schedule, inInstance: bigint, now: number): number => {
+  const unaccrued = Number(schedule.total) - earnedAt(schedule, now);
+  const floor = isAda(schedule.asset) && now < schedule.endTime ? Number(MIN_OUTPUT_LOVELACE) : 0;
+  return Math.max(0, Number(inInstance) - Math.max(unaccrued, floor));
+};
 
 const UNITS = [
   { name: "Day", ms: 86_400_000 },

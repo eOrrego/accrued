@@ -134,7 +134,7 @@ describe("payslip", () => {
       input: { txHash: "f2".repeat(32), outputIndex: 0 },
       output: { address: employees[0].address, amount: [{ unit: slip.unit, quantity: "1" }] },
     };
-    const found = await payslips(builder, payslip, EMPLOYER, [holding], async () => [instance]);
+    const found = await payslips(builder, payslip, EMPLOYER, [holding], END - 60_000, async () => [instance]);
     expect(found.map((p) => p.instance)).toEqual([instance]);
   });
 
@@ -205,6 +205,35 @@ describe("payslip", () => {
     expect(parts.filter((p) => p.kind === "validity")).toHaveLength(1);
   });
 
+  it("a claim never adds funds to an instance that holds less than its salary needs", async () => {
+    // Anyone can send an instance with a large total and little salary in it.
+    const [slip] = pay(employees, USD).slips;
+    const holdingSalary = (quantity: number): UTxO => ({
+      input: { txHash: "f1".repeat(32), outputIndex: 1 },
+      output: {
+        address: slip.address,
+        amount: [
+          { unit: "lovelace", quantity: "2150000" },
+          { unit: unitOf(TUSDM), quantity: `${quantity}` },
+        ],
+        plutusData: serializeData(vestingDatumToData(slip.datum)),
+      },
+    });
+    const holding: UTxO = {
+      input: { txHash: "f2".repeat(32), outputIndex: 0 },
+      output: { address: employees[0].address, amount: [{ unit: slip.unit, quantity: "1" }] },
+    };
+    // Halfway through the period, 2.5 of the 5 tUSDM are still to accrue.
+    const halfway = END - 60_000;
+    const [short, exact] = [holdingSalary(2_499_999), holdingSalary(2_500_000)];
+    const claim = (instance: UTxO) =>
+      claimWithPayslipParts({ payslip, instance, datum: slip.datum, holding, validFrom: halfway });
+    expect(() => claim(short)).toThrow("holds less than what is still to accrue");
+    expect(() => claim(exact)).not.toThrow();
+    const found = await payslips(builder, payslip, EMPLOYER, [holding], halfway, async () => [short, exact]);
+    expect(found.map((p) => p.instance)).toEqual([exact]);
+  });
+
   it("payslips ignores UTxOs that do not decode or are not payable, and keeps the genuine instance", async () => {
     const { slips } = pay();
     const [slip] = slips;
@@ -239,7 +268,7 @@ describe("payslip", () => {
       output: { address: employees[0].address, amount: [{ unit: "lovelace", quantity: "9000000" }] },
     };
     const asked: string[] = [];
-    const found = await payslips(builder, payslip, EMPLOYER, [plain, holding], async (address) => {
+    const found = await payslips(builder, payslip, EMPLOYER, [plain, holding], END - 60_000, async (address) => {
       asked.push(address);
       return address === slip.address ? lockUtxos : [];
     });
