@@ -1,48 +1,78 @@
 import { useState } from "react";
+import { deserializeAddress } from "@meshsdk/core";
 import {
   ADA,
+  type Approval,
   describeAsset,
   launchPayroll,
+  MAX_TEAM_MEMBERS,
   type PayrollProvider,
   PREPROD_ASSETS,
+  registerTeam,
   type SettingsDeployment,
+  type Team,
   TUSDM,
   unitOf,
 } from "accrued-off-chain";
-import { NETWORK, submitWithWallet, type Wallet } from "./chain";
+import { ApproveForTeam, ApproverPicker, ShareApproval, type Shared, shareOf } from "./TeamApproval";
+import { approversWith, readTeam } from "./approvals";
+import { isRegistered, NETWORK, submitWithWallet, type Wallet } from "./chain";
 import { APPLY_DELAY_MS, readPayrollParams, sellable, WINDOW_OPTIONS } from "./employer";
 import { preview } from "./Feedback";
 import { encodePayrollId, type PayrollTag, tagPayrolls } from "./payrolls";
-import { TUSDM_FAUCET_URL } from "./shared";
+import { shortAddress, TUSDM_FAUCET_URL } from "./shared";
 
 type Props = {
   wallet: Wallet;
   provider: PayrollProvider;
   payrolls: SettingsDeployment[];
   demo: SettingsDeployment;
+  walletAddress: string;
   walletKeyHash: string;
   onOpen: (deployment: SettingsDeployment) => void;
   onCreated: (deployment: SettingsDeployment) => void;
+  /** Called when this wallet sends a transaction that its team approved. */
+  onApproved: (deployment: SettingsDeployment, approval: Approval, txHash: string) => void;
 };
 
 const TAG_NOTES: Record<PayrollTag, string> = {
-  Yours: "This wallet is its employer.",
+  Yours: "This wallet runs it, alone or with a team.",
   "Shared with you": "Opened from a payroll link.",
   Demo: "The payroll this project deployed. Only its employer pays from it.",
 };
 
 /**
- * Home creates a payroll owned by the connected wallet, opens the demo
- * payroll, and lists the payrolls this browser knows. Creating a payroll
- * launches its Settings instance and registers its payslip credential in one
- * transaction.
+ * Home creates a payroll run by the connected wallet or by its team, approves
+ * the transactions of a team, opens the demo payroll, and lists the payrolls
+ * this browser knows. Creating a payroll launches its Settings instance and
+ * registers its payslip credential in one transaction. A team registers its
+ * own credential in another one before its first payroll.
  */
-export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, onCreated }: Props) => {
+export const Home = ({
+  wallet,
+  provider,
+  payrolls,
+  demo,
+  walletAddress,
+  walletKeyHash,
+  onOpen,
+  onCreated,
+  onApproved,
+}: Props) => {
   const [unit, setUnit] = useState(unitOf(TUSDM));
   const [maxText, setMaxText] = useState("1000");
   const [windowMs, setWindowMs] = useState<number>(WINDOW_OPTIONS[0].ms);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [withTeam, setWithTeam] = useState(false);
+  const [members, setMembers] = useState<string[]>([""]);
+  const [required, setRequired] = useState(2);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [shared, setShared] = useState<{ team: Team; share: Shared; deployment: SettingsDeployment } | null>(null);
+
+  const typed = members.filter((member) => member.trim() !== "").length;
+  const team = withTeam && typed > 0 ? preview(() => readTeam(walletAddress, members, required, NETWORK)) : null;
+  const approvers = team?.value ? approversWith(team.value, walletKeyHash, chosen) : undefined;
 
   const payAsset = PREPROD_ASSETS.find((asset) => unitOf(asset) === unit) ?? ADA;
   const { ticker, decimals } = describeAsset(payAsset);
@@ -50,22 +80,37 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
 
   const create = async () => {
     setError(null);
+    setShared(null);
     let params;
+    let employer: Team | undefined;
     try {
       params = readPayrollParams(maxText, windowMs, payAsset);
+      if (withTeam) employer = readTeam(walletAddress, members, required, NETWORK);
     } catch (cause) {
       setError((cause as Error).message);
       return;
     }
-    setStep("Building the payroll");
+    const input = { provider, wallet: wallet.api, network: NETWORK, approvers };
     try {
+      if (employer && !(await isRegistered(provider, employer))) {
+        setStep("Building the registration of the team");
+        await submitWithWallet(await registerTeam({ ...input, team: employer }), wallet, provider, (next) =>
+          setStep(`Team, 1 of 2: ${next}`),
+        );
+      }
+      setStep("Building the payroll");
       const { built, deployment } = await launchPayroll({
-        provider,
-        wallet: wallet.api,
-        network: NETWORK,
+        ...input,
         applyDelay: APPLY_DELAY_MS,
         params,
+        employer,
       });
+      if (employer && employer.required > 1) {
+        setStep(`Sign in ${wallet.name}`);
+        await built.sign();
+        setShared({ team: employer, share: shareOf(deployment, built), deployment });
+        return;
+      }
       await submitWithWallet(built, wallet, provider, setStep);
       onCreated(deployment);
     } catch (cause) {
@@ -83,9 +128,78 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
         addresses, yours included.
       </p>
       <article className="card">
-        <p className="muted">
-          Only this wallet can pay periods, change the payroll and recover unclaimed salary.
+        <label className="field">
+          <span className="label">Who approves payments</span>
+          <select
+            disabled={step !== null}
+            value={withTeam ? "team" : "wallet"}
+            onChange={(event) => {
+              setError(null);
+              setWithTeam(event.target.value === "team");
+            }}
+          >
+            <option value="wallet">Only this wallet</option>
+            <option value="team">A team, with several signatures</option>
+          </select>
+        </label>
+        <p className="hint">
+          {withTeam
+            ? "Paying a period, changing the payroll and recovering unclaimed salary each need the approvals you choose. The members cannot change later."
+            : "Only this wallet can pay periods, change the payroll and recover unclaimed salary."}
         </p>
+        {withTeam && (
+          <>
+            {members.map((member, i) => (
+              <label className="field" key={i}>
+                <span className="label">Teammate {i + 1} · {NETWORK} address</span>
+                <input
+                  value={member}
+                  disabled={step !== null}
+                  onChange={(event) => {
+                    setError(null);
+                    setMembers((current) => current.map((old, at) => (at === i ? event.target.value : old)));
+                  }}
+                />
+              </label>
+            ))}
+            <p className="actions">
+              <button
+                className="link"
+                disabled={step !== null || members.length + 1 >= MAX_TEAM_MEMBERS}
+                onClick={() => setMembers((current) => [...current, ""])}
+              >
+                Add a teammate
+              </button>
+            </p>
+            <label className="field">
+              <span className="label">Approvals each action needs</span>
+              <select
+                disabled={step !== null}
+                value={required}
+                onChange={(event) => setRequired(Number(event.target.value))}
+              >
+                {Array.from({ length: Math.max(2, typed + 1) }, (_, i) => i + 1).map((count) => (
+                  <option key={count} value={count}>
+                    {count} of {Math.max(2, typed + 1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {team?.value && (
+              <ApproverPicker
+                others={members.flatMap((member) => {
+                  const key = member.trim() && deserializeAddress(member.trim()).pubKeyHash;
+                  return key ? [{ key, label: shortAddress(member.trim()) }] : [];
+                })}
+                count={required - 1}
+                chosen={(approvers ?? []).filter((key) => key !== walletKeyHash)}
+                disabled={step !== null}
+                onChange={setChosen}
+              />
+            )}
+            {team?.error && <p className="error">{team.error}</p>}
+          </>
+        )}
         <label className="field">
           <span className="label">Pay salaries in</span>
           <select
@@ -153,13 +267,29 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
         )}
         <p className="summary">
           Creating this payroll requires a <strong>non-refundable 2 ADA deposit</strong> plus the network fee.
+          {withTeam && " The first payroll of a team needs another 2 ADA to register the team."}
           You fund salaries when you pay a period.
         </p>
         {error && <p className="error" role="alert">{error}</p>}
-        <button onClick={() => void create()} disabled={step !== null || rules.error !== null}>
+        <button onClick={() => void create()} disabled={step !== null || rules.error !== null || (withTeam && !team?.value)}>
           {step ?? "Create your payroll"}
         </button>
       </article>
+      {shared && (
+        <>
+          <ShareApproval team={shared.team} shared={shared.share} />
+          <button className="link" onClick={() => onCreated(shared.deployment)}>
+            Your team sent it? Open the payroll
+          </button>
+        </>
+      )}
+
+      <ApproveForTeam
+        wallet={wallet}
+        provider={provider}
+        walletKeyHash={walletKeyHash}
+        onSent={onApproved}
+      />
 
       <div className="section-head">
         <h2>Payrolls in this browser</h2>

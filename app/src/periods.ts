@@ -8,7 +8,8 @@ type Storage = { getItem(key: string): string | null; setItem(key: string, value
  * A period paid from this browser: the payroll it belongs to, the payment
  * transaction, when it was paid and when it stops accruing, the asset it was
  * paid in, and the employees with their salary in base units, kept as text
- * because JSON has no bigint.
+ * because JSON has no bigint. `approveBy` is the last moment a team can send
+ * the payment, for one that this browser shared before it was sent.
  */
 export type PaidPeriod = {
   payrollId: string;
@@ -17,6 +18,7 @@ export type PaidPeriod = {
   endTime: number;
   asset: PayAsset;
   employees: { address: string; amount: string }[];
+  approveBy?: number;
 };
 
 const isPeriod = (value: unknown): value is PaidPeriod => {

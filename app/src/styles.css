@@ -1018,7 +1018,8 @@ dd {
 /* Forms */
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -1040,7 +1041,8 @@ input[aria-invalid="true"] {
 }
 
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline-offset: 0;
   border-color: var(--green);
 }
@@ -1051,6 +1053,23 @@ select:focus-visible {
   flex-direction: column;
   gap: 6px;
   margin: 4px 0;
+}
+
+.approvers {
+  border: 0;
+  padding: 0;
+}
+
+.approvers label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.approvers input {
+  width: auto;
+  min-height: 0;
 }
 
 .copy {

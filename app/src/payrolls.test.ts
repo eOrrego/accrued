@@ -4,7 +4,7 @@ import { decodePayrollId, encodePayrollId, knownPayrolls, rememberPayroll, tagPa
 
 const payroll: SettingsDeployment = {
   seedUtxo: { txHash: "ab".repeat(32), outputIndex: 12 },
-  authKeyHash: "cd".repeat(28),
+  employer: { kind: "key", hash: "cd".repeat(28) },
   applyDelay: 60_000,
 };
 
@@ -58,15 +58,15 @@ describe("known payrolls", () => {
 });
 
 describe("tagged payrolls", () => {
-  const mine: SettingsDeployment = { ...payroll, authKeyHash: "ef".repeat(28), seedUtxo: { ...payroll.seedUtxo, outputIndex: 3 } };
+  const mine: SettingsDeployment = { ...payroll, employer: { kind: "key", hash: "ef".repeat(28) }, seedUtxo: { ...payroll.seedUtxo, outputIndex: 3 } };
 
   it("lists the wallet's payrolls first and the demo payroll last", () => {
-    const tagged = tagPayrolls([payroll, other, mine], payroll, mine.authKeyHash);
+    const tagged = tagPayrolls([payroll, other, mine], payroll, "ef".repeat(28));
     expect(tagged.map(({ tag }) => tag)).toEqual(["Yours", "Shared with you", "Demo"]);
     expect(tagged.map(({ deployment }) => deployment)).toEqual([mine, other, payroll]);
   });
 
   it("tags the demo payroll as the demo even when the wallet owns it", () => {
-    expect(tagPayrolls([payroll], payroll, payroll.authKeyHash)).toEqual([{ deployment: payroll, tag: "Demo" }]);
+    expect(tagPayrolls([payroll], payroll, "cd".repeat(28))).toEqual([{ deployment: payroll, tag: "Demo" }]);
   });
 });

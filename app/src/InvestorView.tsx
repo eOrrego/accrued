@@ -48,7 +48,7 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
     () =>
       payrolls.map((deployment) => {
         const payroll = new Payroll({ provider, wallet: wallet.api, network: NETWORK, deployment });
-        return new Market({ provider, wallet: wallet.api, network: NETWORK, payslipPolicy: payroll.policy, employerKeyHash: payroll.employerKeyHash });
+        return new Market({ provider, wallet: wallet.api, network: NETWORK, payslipPolicy: payroll.policy, employer: payroll.employer });
       }),
     [payrolls, provider, wallet],
   );

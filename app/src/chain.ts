@@ -2,10 +2,18 @@ import {
   BlockfrostProvider,
   type BuiltTx,
   type Cip30WalletApi,
+  serializeRewardAddress,
   toMeshUtxo,
   TxBuilder,
 } from "@meshsdk/core";
-import { KoiosProvider, type PayrollProvider, waitForTx, withRetry } from "accrued-off-chain";
+import {
+  employerCredential,
+  KoiosProvider,
+  type PayrollProvider,
+  type Team,
+  waitForTx,
+  withRetry,
+} from "accrued-off-chain";
 import { steadyReads } from "./answered";
 import { publishTx } from "./txProgress";
 
@@ -29,6 +37,20 @@ export const createProvider = (): PayrollProvider => {
   return __PROVIDER_KIND__ === "demeter"
     ? withRetry(new BlockfrostProvider(url))
     : new KoiosProvider(url);
+};
+
+/**
+ * isRegistered reports whether the credential of `team` is registered, so its
+ * approvals can withdraw. A provider fails for an account it never saw, which
+ * is one that is not registered.
+ */
+export const isRegistered = async (provider: PayrollProvider, team: Team): Promise<boolean> => {
+  const { hash } = employerCredential(team);
+  const account = serializeRewardAddress(hash, true, NETWORK === "mainnet" ? 1 : 0);
+  return provider.fetchAccountInfo(account).then(
+    ({ active }) => active,
+    () => false,
+  );
 };
 
 /** A wallet connected through CIP-30, with the name the app shows. */
@@ -125,8 +147,9 @@ const withLedgerReason = (error: unknown): unknown => {
 
 /**
  * submitWithWallet signs `built` with the wallet, which chooses its own keys,
- * submits it through the provider, and waits until the chain shows it and,
- * for up to three minutes, until the wallet does too. It returns once the
+ * unless it already has every signature. It submits it through the provider,
+ * and waits until the chain shows it and, for up to three minutes, until the
+ * wallet does too when the transaction pays it something. It returns once the
  * chain confirms it even if the wallet is still behind. `onStep` receives the step in progress for the view, and
  * `onSubmitted` the transaction hash as soon as the provider accepts it, so
  * the view can keep track of it even if the wait fails. `onConfirmed` receives
@@ -146,7 +169,7 @@ export const submitWithWallet = async (
   try {
     onStep(`Sign in ${wallet.name}`);
     publishTx({ ...unsent, stage: "sign" });
-    await built.sign();
+    if (built.signedTx === undefined) await built.sign();
     onStep("Submitting");
     publishTx({ ...unsent, stage: "send" });
     try {
@@ -158,11 +181,13 @@ export const submitWithWallet = async (
     onSubmitted?.(built.txHash);
     onStep("Waiting for confirmation");
     publishTx({ ...sent, stage: "block" });
-    await waitForTx(provider, built.txHash, await walletAddress(wallet, provider));
+    const own = await walletAddress(wallet, provider);
+    const paid = built.outputs.some(({ address }) => address === own);
+    await waitForTx(provider, built.txHash, paid ? own : undefined);
     onConfirmed?.(built.txHash);
     onStep(`Waiting for ${wallet.name} to sync`);
     publishTx({ ...sent, stage: "wallet" });
-    await walletSynced(wallet, provider, built.txHash);
+    if (paid) await walletSynced(wallet, provider, built.txHash);
     publishTx({ ...sent, stage: "done", endedAt: Date.now() });
     return built.txHash;
   } catch (error) {

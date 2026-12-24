@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deserializeAddress } from "@meshsdk/core";
-import type { SettingsDeployment } from "accrued-off-chain";
+import type { Approval, SettingsDeployment } from "accrued-off-chain";
 import deployed from "../../off-chain/settings.json";
 import {
   connectWallet,
@@ -18,7 +18,8 @@ import { CopyButton } from "./Feedback";
 import { Home } from "./Home";
 import { InvestorView } from "./InvestorView";
 import { Landing } from "./Landing";
-import { decodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
+import { decodePayrollId, encodePayrollId, knownPayrolls, rememberPayroll } from "./payrolls";
+import { rememberPeriod } from "./periods";
 import { REPOSITORY, shortAddress } from "./shared";
 import { TxTracker } from "./TxTracker";
 
@@ -114,6 +115,25 @@ export const App = () => {
     rememberPayroll(window.localStorage, deployment);
     setPayrolls(knownPayrolls(window.localStorage, demo));
     setOpenPayroll(deployment);
+  };
+
+  /** Keeps the payroll, and the period of a payment, that this wallet sent for its team. */
+  const approved = (deployment: SettingsDeployment, approval: Approval, txHash: string) => {
+    rememberPayroll(window.localStorage, deployment);
+    setPayrolls(knownPayrolls(window.localStorage, demo));
+    if (approval.kind !== "pay") return;
+    const { salaries } = approval;
+    rememberPeriod(window.localStorage, {
+      payrollId: encodePayrollId(deployment),
+      txHash,
+      paidAt: Date.now(),
+      endTime: Math.max(...salaries.map(({ datum }) => datum.endTime)),
+      asset: salaries[0].datum.vesting[0],
+      employees: salaries.map(({ address, datum }) => ({
+        address,
+        amount: datum.vesting[0].total.toString(),
+      })),
+    });
   };
 
   const walletKeyHash = address === null ? "" : (deserializeAddress(address).pubKeyHash ?? "");
@@ -212,9 +232,11 @@ export const App = () => {
                 provider={provider}
                 payrolls={payrolls}
                 demo={demo}
+                walletAddress={address}
                 walletKeyHash={walletKeyHash}
                 onOpen={setOpenPayroll}
                 onCreated={created}
+                onApproved={approved}
               />
             ) : (
               <EmployerView

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { serializeRewardAddress } from "@meshsdk/core";
+import { type BuiltTx, serializeRewardAddress } from "@meshsdk/core";
 import {
   describeAsset,
   formatAmount,
   isAda,
+  isMember,
   Payroll,
   type PayrollParams,
   type PayrollProvider,
@@ -14,6 +15,8 @@ import {
   TOKEN_LOCK_LOVELACE,
   ADA,
 } from "accrued-off-chain";
+import { ApproverPicker, ShareApproval, type Shared, shareOf } from "./TeamApproval";
+import { approversWith, memberLabel } from "./approvals";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import {
   durationText,
@@ -41,7 +44,8 @@ type Props = {
 
 type Status = { state: SettingsState; registered: boolean | null };
 
-type PeriodRow = { period: PaidPeriod; left: Recoverable[] };
+/** A period with what is left to recover from it, or null while its payment is not on chain. */
+type PeriodRow = { period: PaidPeriod; left: Recoverable[] | null };
 
 const BLANK_ROW: EmployeeRow = { address: "", amount: "" };
 
@@ -56,7 +60,9 @@ const keyOf = ({ instance }: Recoverable) => `${instance.input.txHash}#${instanc
  * EmployerView shows one payroll: its parameters with any pending change,
  * whether its payslip credential is registered, and the link to share with
  * employees. The employer pays a period from it to one or more employees and
- * recovers what each period left unclaimed once its recovery time passes.
+ * recovers what each period left unclaimed once its recovery time passes. When
+ * a team runs the payroll, each of those is signed here and shared with the
+ * members who still have to approve it.
  * Periods are listed when this browser paid them.
  */
 export const EmployerView = ({
@@ -70,11 +76,22 @@ export const EmployerView = ({
 }: Props) => {
   const now = useNow();
   const payrollId = encodePayrollId(deployment);
-  const isEmployer = deployment.authKeyHash === walletKeyHash;
+  const isEmployer = isMember(deployment.employer, walletKeyHash);
+  const team = deployment.employer.kind === "team" ? deployment.employer : null;
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [shared, setShared] = useState<Shared | null>(null);
+  const others = (team?.members ?? []).filter((member) => member !== walletKeyHash);
   const shareLink = `${window.location.origin}${window.location.pathname}?payroll=${payrollId}`;
   const payroll = useMemo(
-    () => new Payroll({ provider, wallet: wallet.api, network: NETWORK, deployment }),
-    [provider, wallet, deployment],
+    () =>
+      new Payroll({
+        provider,
+        wallet: wallet.api,
+        network: NETWORK,
+        deployment,
+        approvers: team ? approversWith(team, walletKeyHash, chosen) : undefined,
+      }),
+    [provider, wallet, deployment, team, walletKeyHash, chosen],
   );
   const [status, setStatus] = useState<Status | null>(null);
   const [periods, setPeriods] = useState<PeriodRow[] | null>(null);
@@ -97,10 +114,13 @@ export const EmployerView = ({
       const stored = periodsOf(window.localStorage, payrollId);
       setPeriods(
         await Promise.all(
-          stored.map(async (period) => ({
-            period,
-            left: await withReadRetry(() => payroll.recoverable(period.txHash)),
-          })),
+          stored.map(async (period) => {
+            const waiting =
+              period.approveBy !== undefined &&
+              (await provider.fetchUTxOs(period.txHash).catch(() => [])).length === 0;
+            const left = waiting ? null : await withReadRetry(() => payroll.recoverable(period.txHash));
+            return { period, left };
+          }),
         ),
       );
     } catch (cause) {
@@ -115,6 +135,18 @@ export const EmployerView = ({
   const setRow = (index: number, change: Partial<EmployeeRow>) =>
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...change } : row)));
 
+  /**
+   * share signs `built` and shows its code when other members have to approve
+   * it. It returns false, without signing, when this wallet is enough.
+   */
+  const share = async (built: BuiltTx, key: string): Promise<boolean> => {
+    if (team === null || team.required === 1) return false;
+    setBusy({ key, step: `Sign in ${wallet.name}` });
+    await built.sign();
+    setShared(shareOf(deployment, built));
+    return true;
+  };
+
   const pay = async () => {
     if (status === null) return;
     setError(null);
@@ -126,23 +158,32 @@ export const EmployerView = ({
       setError((cause as Error).message);
       return;
     }
+    setShared(null);
     setBusy({ key: "pay", step: "Building the payment" });
     try {
       const { built, slips } = await payroll.pay(employees, { periodMs });
+      const remember = (txHash: string, approveBy?: number) =>
+        rememberPeriod(window.localStorage, {
+          payrollId,
+          txHash,
+          paidAt: Date.now(),
+          endTime: slips[0]?.datum.endTime ?? Date.now() + periodMs,
+          asset: status.state.params.payAsset,
+          employees: employees.map(({ address, amount }) => ({ address, amount: amount.toString() })),
+          approveBy,
+        });
+      if (await share(built, "pay")) {
+        remember(built.txHash, built.validity?.until);
+        setRows([BLANK_ROW]);
+        await load();
+        return;
+      }
       const txHash = await submitWithWallet(
         built,
         wallet,
         provider,
         (step) => setBusy({ key: "pay", step }),
-        (submitted) =>
-          rememberPeriod(window.localStorage, {
-            payrollId,
-            txHash: submitted,
-            paidAt: Date.now(),
-            endTime: slips[0]?.datum.endTime ?? Date.now() + periodMs,
-            asset: status.state.params.payAsset,
-            employees: employees.map(({ address, amount }) => ({ address, amount: amount.toString() })),
-          }),
+        remember,
       );
       setDone({
         label: "Paid",
@@ -161,9 +202,11 @@ export const EmployerView = ({
   const recover = async (item: Recoverable) => {
     setError(null);
     setDone(null);
+    setShared(null);
     setBusy({ key: keyOf(item), step: "Building the recovery" });
     try {
       const built = await payroll.recover(item);
+      if (await share(built, keyOf(item))) return;
       const txHash = await submitWithWallet(built, wallet, provider, (step) =>
         setBusy({ key: keyOf(item), step }),
       );
@@ -238,7 +281,15 @@ export const EmployerView = ({
                   : "not found"}
             </dd>
             <dt>Employer</dt>
-            <dd>{isEmployer ? "this wallet" : <code>{deployment.authKeyHash.slice(0, 16)}…</code>}</dd>
+            <dd>
+              {deployment.employer.kind === "team" ? (
+                `a team of ${deployment.employer.members.length}, ${deployment.employer.required} approve${isEmployer ? ", this wallet included" : ""}`
+              ) : isEmployer ? (
+                "this wallet"
+              ) : (
+                <code>{deployment.employer.hash.slice(0, 16)}…</code>
+              )}
+            </dd>
           </dl>
         )}
         <div className="field">
@@ -249,6 +300,8 @@ export const EmployerView = ({
           </div>
         </div>
       </article>
+
+      {team && shared && <ShareApproval team={team} shared={shared} />}
 
       <h3>Pay a period</h3>
       <p className="muted intro">
@@ -320,6 +373,15 @@ export const EmployerView = ({
             ))}
           </select>
         </label>
+        {team && isEmployer && (
+          <ApproverPicker
+            others={others.map((key) => ({ key, label: memberLabel(team, key) }))}
+            count={team.required - 1}
+            chosen={payroll.approvers.filter((member) => member !== walletKeyHash)}
+            disabled={busy !== null}
+            onChange={setChosen}
+          />
+        )}
         <p className={payment?.error ? "error" : "summary"} id="payment-summary" aria-live="polite">
           {status === null ? (
             error ? "Refresh to load the payroll before paying." : "Waiting for the payroll rules."
@@ -331,7 +393,8 @@ export const EmployerView = ({
               across {payment.value.length} {payment.value.length === 1 ? "payslip" : "payslips"} for {duration}.
               {!isAda(payAsset) &&
                 ` Each salary also holds ${formatAmount(TOKEN_LOCK_LOVELACE, ADA)}, which goes to whoever takes the last of it.`}{" "}
-              Accrual starts one minute after payment. Network fees apply.
+              Accrual starts one minute after {team && team.required > 1 ? "you sign, and your team has an hour to approve" : "payment"}.
+              Network fees apply.
             </>
           ) : !payment ? (
             "Add an address and a salary to pay. Accrual starts one minute after payment."
@@ -369,8 +432,15 @@ export const EmployerView = ({
                 <dt>Accrues until</dt>
                 <dd>{formatTime(period.endTime)}</dd>
               </dl>
-              {left.length === 0 && <p className="muted">Nothing left to recover.</p>}
-              {left.map((item) => {
+              {left === null && (
+                <p className="muted">
+                  {now > (period.approveBy ?? 0)
+                    ? "Your team did not approve it in time, so nothing was paid."
+                    : `Waiting for your team to approve it before ${formatTime(period.approveBy ?? 0)}.`}
+                </p>
+              )}
+              {left?.length === 0 && <p className="muted">Nothing left to recover.</p>}
+              {left?.map((item) => {
                 const ready = now >= item.datum.recoveryTime;
                 const key = keyOf(item);
                 const [salary] = item.datum.vesting;

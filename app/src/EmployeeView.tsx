@@ -142,7 +142,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
         wallet: wallet.api,
         network: NETWORK,
         payslipPolicy: payroll.policy,
-        employerKeyHash: payroll.employerKeyHash,
+        employer: payroll.employer,
       });
       const built = await market.list(slip.unit, price, priceAsset, deadline);
       const txHash = await submitWithWallet(built, wallet, provider, (step) =>
