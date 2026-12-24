@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { serializeRewardAddress } from "@meshsdk/core";
 import {
+  describeAsset,
+  formatAmount,
+  isAda,
   Payroll,
   type PayrollParams,
   type PayrollProvider,
+  quantityIn,
   type Recoverable,
   type SettingsDeployment,
   type SettingsState,
+  TOKEN_LOCK_LOVELACE,
+  ADA,
 } from "accrued-off-chain";
-import { formatAda, lovelaceOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
-import { adaText, type EmployeeRow, PERIOD_OPTIONS, payBlocked, readEmployees } from "./employer";
+import {
+  durationText,
+  type EmployeeRow,
+  PERIOD_OPTIONS,
+  payBlocked,
+  readEmployees,
+  sellable,
+} from "./employer";
 import { CopyButton, preview, Reading, Receipt, Transaction } from "./Feedback";
 import { encodePayrollId } from "./payrolls";
 import { type PaidPeriod, periodsOf, rememberPeriod } from "./periods";
@@ -31,11 +43,12 @@ type Status = { state: SettingsState; registered: boolean | null };
 
 type PeriodRow = { period: PaidPeriod; left: Recoverable[] };
 
-const BLANK_ROW: EmployeeRow = { address: "", ada: "" };
+const BLANK_ROW: EmployeeRow = { address: "", amount: "" };
 
-const describeParams = ({ paused, maxPerPayslip, minClaimWindow }: PayrollParams) =>
-  `${paused ? "paused" : "running"}, at most ${adaText(maxPerPayslip)} ADA per payslip, ` +
-  `${minClaimWindow / 60_000} min to claim after a period ends`;
+const describeParams = ({ paused, maxPerPayslip, minClaimWindow, payAsset }: PayrollParams) =>
+  `${paused ? "paused" : "running"}, at most ${formatAmount(maxPerPayslip, payAsset)} per payslip, ` +
+  `${durationText(minClaimWindow)} to claim after a period ends` +
+  (sellable(minClaimWindow) ? "" : ", so its payslips cannot be sold");
 
 const keyOf = ({ instance }: Recoverable) => `${instance.input.txHash}#${instance.input.outputIndex}`;
 
@@ -108,7 +121,7 @@ export const EmployerView = ({
     setDone(null);
     let employees;
     try {
-      employees = readEmployees(rows, status.state.params.maxPerPayslip, NETWORK);
+      employees = readEmployees(rows, status.state.params, NETWORK);
     } catch (cause) {
       setError((cause as Error).message);
       return;
@@ -127,10 +140,8 @@ export const EmployerView = ({
             txHash: submitted,
             paidAt: Date.now(),
             endTime: slips[0]?.datum.endTime ?? Date.now() + periodMs,
-            employees: employees.map(({ address, lovelace }) => ({
-              address,
-              lovelace: lovelace.toString(),
-            })),
+            asset: status.state.params.payAsset,
+            employees: employees.map(({ address, amount }) => ({ address, amount: amount.toString() })),
           }),
       );
       setDone({
@@ -168,11 +179,13 @@ export const EmployerView = ({
   const blocked = status === null ? null : payBlocked(status.state, isEmployer);
 
   const payment = useMemo(() => {
-    if (!status || blocked || rows.every(({ address, ada }) => !address.trim() && !ada.trim())) return null;
-    return preview(() => readEmployees(rows, status.state.params.maxPerPayslip, NETWORK));
+    if (!status || blocked || rows.every(({ address, amount }) => !address.trim() && !amount.trim())) return null;
+    return preview(() => readEmployees(rows, status.state.params, NETWORK));
   }, [status, blocked, rows]);
   const invalid = payment?.error?.match(/field "(address|amount)" of employee (\d+)/);
   const invalidRow = Number(invalid?.[2]) - 1;
+  const payAsset = status?.state.params.payAsset ?? ADA;
+  const { ticker, decimals } = describeAsset(payAsset);
   const duration = PERIOD_OPTIONS.find(({ ms }) => ms === periodMs)?.label;
 
   return (
@@ -257,16 +270,16 @@ export const EmployerView = ({
               />
             </label>
             <label className="field salary">
-              <span className="label">Salary in ADA<span className="sr-only"> for employee {i + 1}</span></span>
+              <span className="label">Salary{status && ` in ${ticker}`}<span className="sr-only"> for employee {i + 1}</span></span>
               <input
                 className="amount"
-                placeholder="ADA"
+                placeholder={status ? ticker : ""}
                 inputMode="decimal"
-                value={row.ada}
+                value={row.amount}
                 disabled={busy !== null}
                 aria-invalid={invalid?.[1] === "amount" && invalidRow === i}
                 aria-describedby={invalidRow === i ? "payment-summary" : undefined}
-                onChange={(event) => setRow(i, { ada: event.target.value })}
+                onChange={(event) => setRow(i, { amount: event.target.value })}
               />
             </label>
           </div>
@@ -286,7 +299,7 @@ export const EmployerView = ({
               setRows((current) =>
                 current[0]?.address.trim() === ""
                   ? [{ ...current[0], address: walletAddress }, ...current.slice(1)]
-                  : [...current, { address: walletAddress, ada: "" }],
+                  : [...current, { address: walletAddress, amount: "" }],
               )
             }
           >
@@ -314,8 +327,10 @@ export const EmployerView = ({
             blocked
           ) : payment?.value ? (
             <>
-              Lock <strong>{adaText(payment.value.reduce((sum, entry) => sum + entry.lovelace, 0n))} ADA</strong> across{" "}
-              {payment.value.length} {payment.value.length === 1 ? "payslip" : "payslips"} for {duration}.
+              Lock <strong>{formatAmount(payment.value.reduce((sum, entry) => sum + entry.amount, 0n), payAsset)}</strong>{" "}
+              across {payment.value.length} {payment.value.length === 1 ? "payslip" : "payslips"} for {duration}.
+              {!isAda(payAsset) &&
+                ` Each salary also holds ${formatAmount(TOKEN_LOCK_LOVELACE, ADA)}, which goes to whoever takes the last of it.`}{" "}
               Accrual starts one minute after payment. Network fees apply.
             </>
           ) : !payment ? (
@@ -323,7 +338,7 @@ export const EmployerView = ({
           ) : invalid?.[1] === "address" ? (
             `Enter a ${NETWORK} address for employee ${invalid[2]}.`
           ) : invalid?.[1] === "amount" ? (
-            `Enter more than 0 and at most ${adaText(status.state.params.maxPerPayslip)} ADA for employee ${invalid[2]}. Use up to 6 decimal places.`
+            `Enter more than 0 and at most ${formatAmount(status.state.params.maxPerPayslip, payAsset)} for employee ${invalid[2]}. Use up to ${decimals} decimal places.`
           ) : (
             payment.error
           )}
@@ -338,7 +353,7 @@ export const EmployerView = ({
       {periods?.length === 0 && <p className="muted">Your first payment from this browser will appear here.</p>}
       <div className="cards">
         {periods?.map(({ period, left }) => {
-          const total = period.employees.reduce((sum, e) => sum + BigInt(e.lovelace), 0n);
+          const total = period.employees.reduce((sum, e) => sum + BigInt(e.amount), 0n);
           return (
             <article className="card" key={period.txHash}>
               <header>
@@ -348,7 +363,7 @@ export const EmployerView = ({
               <dl>
                 <dt>Paid</dt>
                 <dd>
-                  {formatAda(total)} ADA to {period.employees.length}{" "}
+                  {formatAmount(total, period.asset)} to {period.employees.length}{" "}
                   {period.employees.length === 1 ? "employee" : "employees"}
                 </dd>
                 <dt>Accrues until</dt>
@@ -358,10 +373,11 @@ export const EmployerView = ({
               {left.map((item) => {
                 const ready = now >= item.datum.recoveryTime;
                 const key = keyOf(item);
+                const [salary] = item.datum.vesting;
                 return (
                   <div className="recover" key={key}>
                     <span>
-                      {formatAda(lovelaceOf(item.instance.output.amount))} ADA left, recoverable from{" "}
+                      {formatAmount(quantityIn(item.instance.output.amount, salary), salary)} left, recoverable from{" "}
                       {formatTime(item.datum.recoveryTime)}.
                       {isEmployer ? " Recover returns it to this wallet." : " Only the employer can recover it."}
                     </span>

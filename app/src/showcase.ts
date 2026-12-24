@@ -1,4 +1,4 @@
-import { type PayrollProvider, readVestingDatum } from "accrued-off-chain";
+import { type PayrollProvider, readVestingDatum, TUSDM } from "accrued-off-chain";
 import { type Schedule, scheduleOf } from "./accrued";
 
 /**
@@ -13,15 +13,16 @@ const DAY_MS = 86_400_000;
 /** What the landing page shows: a salary, and whether a payment on chain locked it. */
 export type Showcase = { live: boolean; schedule: Schedule };
 
-/** exampleSchedule returns a salary of 1000 ADA over 30 days that is 38% into its period at `now`. */
+/** exampleSchedule returns a salary of 1000 tUSDM over 30 days that is 38% into its period at `now`. */
 export const exampleSchedule = (now: number): Schedule => {
   const startTime = Math.round(now - 0.38 * 30 * DAY_MS);
-  return { total: 1_000_000_000n, startTime, endTime: startTime + 30 * DAY_MS };
+  const asset = { policyId: TUSDM.policyId, assetName: TUSDM.assetName };
+  return { asset, total: 1_000_000_000n, startTime, endTime: startTime + 30 * DAY_MS };
 };
 
 /**
  * readShowcase reads the schedule of the first salary that the payment
- * `txHash` locked. It returns null when the payment locked no salary in ADA.
+ * `txHash` locked. It returns null when the payment locked no salary.
  */
 export const readShowcase = async (
   provider: Pick<PayrollProvider, "fetchUTxOs">,

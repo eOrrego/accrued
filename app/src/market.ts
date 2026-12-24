@@ -1,7 +1,20 @@
 import type { VestingDatum } from "@contracts-library/meshjs";
-import { buyUntil, feeOf, type ListingProtocol, type MarketListing, PROTOCOL, treasuryPaymentOf } from "accrued-off-chain";
-import { lovelaceOf } from "./accrued";
-import { adaText, parseAda } from "./employer";
+import {
+  ADA,
+  buyUntil,
+  describeAsset,
+  feeOf,
+  formatAmount,
+  isAda,
+  type ListingProtocol,
+  type MarketListing,
+  parseAmount,
+  type PayAsset,
+  PROTOCOL,
+  quantityIn,
+  treasuryPaymentOf,
+  unitOf,
+} from "accrued-off-chain";
 
 /** How long a listing stays open, as the seller can choose it. */
 export const LISTING_OPTIONS = [
@@ -20,36 +33,57 @@ export const latestDeadline = (
 ): number => datum.recoveryTime - protocol.buyerWindowMs;
 
 /**
+ * sellBlocked says why nobody could buy a payslip with `datum` at `now`, or
+ * returns null when someone could. The market needs the recovery time to leave
+ * the buyer window both after the end of the period and after the buy.
+ */
+export const sellBlocked = (
+  datum: Pick<VestingDatum, "endTime" | "recoveryTime">,
+  now: number,
+  protocol: ListingProtocol = PROTOCOL,
+): string | null => {
+  if (latestDeadline(datum, protocol) < datum.endTime) {
+    return "the payslip cannot be listed because its recovery time leaves less than the buyer window after its end";
+  }
+  if (latestDeadline(datum, protocol) <= now) {
+    return "the payslip cannot be listed because its recovery time leaves no time for a buyer";
+  }
+  return null;
+};
+
+/**
  * readListing reads the sell form of a payslip whose instance holds
- * `remaining` lovelace: the price in ADA, fee included, and how long the
- * listing stays open from `now`. The deadline is cut at `latestDeadline`.
+ * `remaining` of the salary's asset: the price in that asset, fee included,
+ * and how long the listing stays open from `now`. The deadline is cut at
+ * `latestDeadline`.
  *
  * It throws when the price is not an amount greater than zero, when it is
- * more than `remaining`, and when no buy could be valid after `now`.
+ * more than `remaining`, and for the reasons of `sellBlocked`.
  */
 export const readListing = (input: {
   priceText: string;
   openForMs: number;
   remaining: bigint;
-  datum: Pick<VestingDatum, "recoveryTime">;
+  datum: Pick<VestingDatum, "vesting" | "endTime" | "recoveryTime">;
   now: number;
   protocol?: ListingProtocol;
-}): { price: bigint; deadline: number } => {
+}): { price: bigint; priceAsset: PayAsset; deadline: number } => {
   const { priceText, openForMs, remaining, datum, now, protocol = PROTOCOL } = input;
-  const price = parseAda(priceText);
+  const [{ policyId, assetName }] = datum.vesting;
+  const priceAsset = { policyId, assetName };
+  const price = parseAmount(priceText, priceAsset);
   if (price === null || price <= 0n) {
-    throw new Error('field "price" of the listing must be an amount of ADA greater than zero');
+    const { ticker } = describeAsset(priceAsset);
+    throw new Error(`field "price" of the listing must be an amount of ${ticker} greater than zero`);
   }
   if (price > remaining) {
     throw new Error(
-      `field "price" of the listing must be at most the ${adaText(remaining)} ADA left in the payslip`,
+      `field "price" of the listing must be at most the ${formatAmount(remaining, priceAsset)} left in the payslip`,
     );
   }
-  const deadline = Math.min(now + openForMs, latestDeadline(datum, protocol));
-  if (deadline <= now) {
-    throw new Error("the payslip cannot be listed because its recovery time leaves no time for a buyer");
-  }
-  return { price, deadline };
+  const blocked = sellBlocked(datum, now, protocol);
+  if (blocked !== null) throw new Error(blocked);
+  return { price, priceAsset, deadline: Math.min(now + openForMs, latestDeadline(datum, protocol)) };
 };
 
 /**
@@ -65,7 +99,7 @@ export const buyBlocked = (
   if (instance === null) {
     return "the payslip cannot be bought because the instance it collects is not found";
   }
-  if (lovelaceOf(instance.utxo.output.amount) < listing.price) {
+  if (quantityIn(instance.utxo.output.amount, listing.priceAsset) < listing.price) {
     return "the payslip cannot be bought because its instance holds less than the price";
   }
   if (instance.datum.recoveryTime < instance.datum.endTime + protocol.buyerWindowMs) {
@@ -77,17 +111,39 @@ export const buyBlocked = (
   return null;
 };
 
+/** What a buy moves before the network fee, in base units of the price's asset unless noted. */
+export type BuyCost = {
+  fee: bigint;
+  sellerGets: bigint;
+  /** What the buyer pays in the price's asset. */
+  total: bigint;
+  /** The lovelace the treasury output holds besides a fee in a token, or 0n for a price in ADA. */
+  treasuryLovelace: bigint;
+};
+
 /**
- * buyCost returns what a buy at `price` moves, in lovelace: the market fee,
- * the treasury output, what the seller gets and what the buyer pays before the
- * network fee. The treasury output is the fee raised to the lowest lovelace an
- * output holds, so on small prices the buyer pays more than the price.
+ * buyCost returns what a buy at `price` of `priceAsset` moves: the market fee,
+ * what the seller gets and what the buyer pays. In ADA, the treasury output is
+ * the fee raised to the lowest lovelace an output holds, so on small prices the
+ * buyer pays more than the price. In a token, the buyer pays the price and adds
+ * the lovelace of the treasury output.
  */
 export const buyCost = (
   price: bigint,
+  priceAsset: PayAsset,
   protocol: Pick<ListingProtocol, "feeBps"> = PROTOCOL,
-): { fee: bigint; toTreasury: bigint; sellerGets: bigint; total: bigint } => {
+): BuyCost => {
   const fee = feeOf(price, protocol.feeBps);
-  const toTreasury = treasuryPaymentOf(price, protocol.feeBps);
-  return { fee, toTreasury, sellerGets: price - fee, total: price - fee + toTreasury };
+  const treasury = treasuryPaymentOf(price, priceAsset, protocol.feeBps);
+  const sellerGets = price - fee;
+  return {
+    fee,
+    sellerGets,
+    total: sellerGets + (treasury?.[unitOf(priceAsset)] ?? 0n),
+    treasuryLovelace: isAda(priceAsset) ? 0n : (treasury?.[unitOf(ADA)] ?? 0n),
+  };
 };
+
+/** costText writes what the buyer pays before the network fee, such as `9 tUSDM and 1.5 ADA`. */
+export const costText = ({ total, treasuryLovelace }: BuyCost, priceAsset: PayAsset): string =>
+  formatAmount(total, priceAsset) + (treasuryLovelace > 0n ? ` and ${formatAmount(treasuryLovelace, ADA)}` : "");

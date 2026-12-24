@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VestingDatum } from "@contracts-library/meshjs";
-import { accruedLovelace, claimableAt, earnedAt, missesOther, periodPosition, scheduleOf } from "./accrued";
+import { accruedAmount, claimableAt, earnedAt, missesOther, periodPosition, scheduleOf } from "./accrued";
 
 const credential = { kind: "script", hash: "00".repeat(28) } as const;
 
@@ -14,35 +14,42 @@ const datum = {
   recoveryTime: 2_000_000,
 } as unknown as VestingDatum;
 
-describe("accruedLovelace", () => {
+describe("accruedAmount", () => {
   it("is zero before the period starts", () => {
-    expect(accruedLovelace(datum, 10_000_000n, 999_999)).toBe(0n);
+    expect(accruedAmount(datum, 10_000_000n, 999_999)).toBe(0n);
   });
 
   it("is what remains in the instance once the period ends", () => {
-    expect(accruedLovelace(datum, 4_000_000n, 1_200_000)).toBe(4_000_000n);
+    expect(accruedAmount(datum, 4_000_000n, 1_200_000)).toBe(4_000_000n);
   });
 
   it("is what accrued so far less what earlier claims took, in the middle of the period", () => {
     // Halfway: 5 ADA accrued. An earlier claim took 2 ADA, so 3 ADA are left to claim.
-    expect(accruedLovelace(datum, 8_000_000n, 1_060_000)).toBe(3_000_000n);
+    expect(accruedAmount(datum, 8_000_000n, 1_060_000)).toBe(3_000_000n);
   });
 
   it("is zero right after a claim took everything accrued", () => {
-    expect(accruedLovelace(datum, 5_000_000n, 1_060_000)).toBe(0n);
+    expect(accruedAmount(datum, 5_000_000n, 1_060_000)).toBe(0n);
   });
 });
 
-const schedule = { total: 10_000_000n, startTime: 1_000_000, endTime: 1_120_000 };
+const ADA = { policyId: "", assetName: "" };
+const USD = { policyId: "50".repeat(28), assetName: "745553444d" };
+const schedule = { asset: ADA, total: 10_000_000n, startTime: 1_000_000, endTime: 1_120_000 };
 
 describe("scheduleOf", () => {
   it("reads the salary in ADA and its period from the datum", () => {
     expect(scheduleOf(datum)).toEqual(schedule);
   });
 
-  it("is null for a datum that locks no ADA", () => {
-    const tokens = { ...datum, vesting: [{ policyId: "ab".repeat(28), assetName: "", total: 5n }] };
-    expect(scheduleOf(tokens as unknown as VestingDatum)).toBeNull();
+  it("reads a salary in a token with its asset", () => {
+    const paidInUsd = { ...datum, vesting: [{ ...USD, total: 10_000_000n }] };
+    expect(scheduleOf(paidInUsd)).toEqual({ ...schedule, asset: USD });
+    expect(accruedAmount(paidInUsd, 8_000_000n, 1_060_000)).toBe(3_000_000n);
+  });
+
+  it("is null for a datum that locks nothing", () => {
+    expect(scheduleOf({ ...datum, vesting: [] })).toBeNull();
   });
 });
 
@@ -52,23 +59,23 @@ describe("earnedAt", () => {
     expect(earnedAt(schedule, 1_120_000)).toBe(10_000_000);
   });
 
-  it("keeps the fraction of a lovelace that the chain rounds down", () => {
+  it("keeps the fraction of a unit that the chain rounds down", () => {
     // 10 ADA over 120 s accrue 83.33 lovelace every millisecond.
     expect(earnedAt(schedule, 1_000_001)).toBeCloseTo(83.333, 3);
   });
 });
 
 describe("claimableAt", () => {
-  it("matches accruedLovelace at every moment of the period, within one lovelace", () => {
+  it("matches accruedAmount at every moment of the period, within one unit", () => {
     for (const now of [999_000, 1_000_001, 1_033_333, 1_060_000, 1_119_999, 1_300_000]) {
-      const exact = Number(accruedLovelace(datum, 8_000_000n, now));
+      const exact = Number(accruedAmount(datum, 8_000_000n, now));
       expect(Math.abs(claimableAt(schedule, 8_000_000n, now) - exact)).toBeLessThan(1);
     }
   });
 });
 
 describe("periodPosition", () => {
-  const month = { total: 1n, startTime: 0, endTime: 30 * 86_400_000 };
+  const month = { asset: ADA, total: 1n, startTime: 0, endTime: 30 * 86_400_000 };
 
   it("counts days in a period of 30 days", () => {
     expect(periodPosition(month, 0)).toBe("Day 1 of 30");

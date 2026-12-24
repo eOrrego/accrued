@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  describeAsset,
+  fixedAmount,
+  formatAmount,
   Market,
   type MarketListing,
   Payroll,
   type PayrollProvider,
+  quantityIn,
   type SettingsDeployment,
 } from "accrued-off-chain";
-import { accruedLovelace, formatAda, lovelaceOf, scheduleOf } from "./accrued";
+import { accruedAmount, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { Reading, Receipt } from "./Feedback";
-import { buyBlocked, buyCost } from "./market";
+import { buyBlocked, buyCost, costText } from "./market";
 import { formatTime, useNow } from "./shared";
 import { Ruler, Slip } from "./Slip";
 
@@ -121,10 +125,12 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
           const { open, market } = offer;
           const key = offerKey(offer);
           const { listing, instance } = open;
-          const left = instance === null ? 0n : lovelaceOf(instance.utxo.output.amount);
-          const accrued = instance === null ? 0n : accruedLovelace(instance.datum, left, now);
+          const { priceAsset } = listing;
+          const left = instance === null ? 0n : quantityIn(instance.utxo.output.amount, priceAsset);
+          const accrued = instance === null ? 0n : accruedAmount(instance.datum, left, now);
           const schedule = instance && scheduleOf(instance.datum);
-          const cost = buyCost(listing.price, market.protocol);
+          const cost = buyCost(listing.price, priceAsset, market.protocol);
+          const gain = left - cost.total;
           const own = listing.seller === walletAddress;
           const blocked = own ? null : buyBlocked(open, now, market.protocol);
           const working = busy?.key === key;
@@ -141,23 +147,28 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
                 <>
                   <dl>
                     <dt>Left in the payslip</dt>
-                    <dd>{formatAda(left)} ADA</dd>
+                    <dd>{formatAmount(left, priceAsset)}</dd>
                     <dt>Accrued so far</dt>
-                    <dd>{formatAda(accrued)} ADA</dd>
+                    <dd>{formatAmount(accrued, priceAsset)}</dd>
                     <dt>Period ends</dt>
                     <dd>{instance === null ? "unknown" : formatTime(instance.datum.endTime)}</dd>
                     <dt>Market fee</dt>
-                    <dd>{formatAda(cost.fee)} ADA</dd>
-                    {cost.toTreasury > cost.fee && (
+                    <dd>{formatAmount(cost.fee, priceAsset)}</dd>
+                    <dt>{own ? "You get if sold" : "Seller gets"}</dt>
+                    <dd>{formatAmount(cost.sellerGets, priceAsset)}</dd>
+                    <dt>{own ? "Buyer pays" : "You pay"}</dt>
+                    <dd>
+                      <strong>{costText(cost, priceAsset)}</strong> plus the network fee
+                    </dd>
+                    {instance !== null && gain > 0n && (
                       <>
-                        <dt>Sent to the treasury</dt>
-                        <dd>{formatAda(cost.toTreasury)} ADA, the lowest an output holds</dd>
+                        <dt>{own ? "Buyer earns" : "You earn"}</dt>
+                        <dd>
+                          <strong>{formatAmount(gain, priceAsset)}</strong> by claiming the rest
+                          {now < instance.datum.endTime && ` until ${formatTime(instance.datum.endTime)}`}
+                        </dd>
                       </>
                     )}
-                    <dt>{own ? "You get if sold" : "Seller gets"}</dt>
-                    <dd>{formatAda(cost.sellerGets)} ADA</dd>
-                    <dt>{own ? "Buyer pays" : "You pay"}</dt>
-                    <dd><strong>{formatAda(cost.total)} ADA</strong> plus the network fee</dd>
                     <dt>Open until</dt>
                     <dd>{formatTime(listing.deadline)}</dd>
                   </dl>
@@ -169,7 +180,7 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
                     </button>
                   ) : (
                     <button onClick={() => void run(offer, "buy")} disabled={busy !== null || blocked !== null}>
-                      {working ? busy.step : `Buy for ${formatAda(cost.total)} ADA`}
+                      {working ? busy.step : `Buy for ${costText(cost, priceAsset)}`}
                     </button>
                   )}
                 </>
@@ -177,8 +188,8 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
             >
               <p className="figure-label">Price</p>
               <p className="figure figure-fixed">
-                {formatAda(listing.price)}
-                <span className="figure-unit">ADA</span>
+                {fixedAmount(listing.price, priceAsset)}
+                <span className="figure-unit">{describeAsset(priceAsset).ticker}</span>
               </p>
               {schedule && <Ruler schedule={schedule} now={now} />}
             </Slip>

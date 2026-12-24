@@ -16,7 +16,8 @@ const period = (payrollId: string, txHash: string, paidAt: number): PaidPeriod =
   txHash,
   paidAt,
   endTime: paidAt + 180_000,
-  employees: [{ address: "addr_test1alice", lovelace: "10000000" }],
+  asset: { policyId: "", assetName: "" },
+  employees: [{ address: "addr_test1alice", amount: "10000000" }],
 });
 
 describe("periods", () => {
@@ -39,5 +40,7 @@ describe("periods", () => {
   it("ignores stored periods that cannot be read", () => {
     expect(periodsOf(memory({ "accrued.periods": "{not json" }), "p1")).toEqual([]);
     expect(periodsOf(memory({ "accrued.periods": '[{"payrollId":"p1"}]' }), "p1")).toEqual([]);
+    const { asset: _, ...withoutAsset } = period("p1", "a".repeat(64), 1_000);
+    expect(periodsOf(memory({ "accrued.periods": JSON.stringify([withoutAsset]) }), "p1")).toEqual([]);
   });
 });

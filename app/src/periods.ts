@@ -1,18 +1,22 @@
+import type { PayAsset } from "accrued-off-chain";
+
 const STORAGE_KEY = "accrued.periods";
 
 type Storage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
 /**
  * A period paid from this browser: the payroll it belongs to, the payment
- * transaction, when it was paid and when it stops accruing, and the employees
- * with their salary in lovelace, kept as text because JSON has no bigint.
+ * transaction, when it was paid and when it stops accruing, the asset it was
+ * paid in, and the employees with their salary in base units, kept as text
+ * because JSON has no bigint.
  */
 export type PaidPeriod = {
   payrollId: string;
   txHash: string;
   paidAt: number;
   endTime: number;
-  employees: { address: string; lovelace: string }[];
+  asset: PayAsset;
+  employees: { address: string; amount: string }[];
 };
 
 const isPeriod = (value: unknown): value is PaidPeriod => {
@@ -22,6 +26,8 @@ const isPeriod = (value: unknown): value is PaidPeriod => {
     typeof period.txHash === "string" &&
     typeof period.paidAt === "number" &&
     typeof period.endTime === "number" &&
+    typeof period.asset?.policyId === "string" &&
+    typeof period.asset.assetName === "string" &&
     Array.isArray(period.employees)
   );
 };

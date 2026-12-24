@@ -1,35 +1,37 @@
 import { vestedQuantity, type VestingDatum } from "@contracts-library/meshjs";
+import type { PayAsset } from "accrued-off-chain";
 
 /**
- * accruedLovelace returns the lovelace that the holder of a payslip can claim
- * at `now` from its instance, which holds `inInstance` lovelace: what the
+ * accruedAmount returns how much the holder of a payslip can claim at `now`
+ * from its instance, which holds `inInstance` of the salary's asset: what the
  * schedule of `datum` has accrued so far, less what earlier claims took. The
  * view calls it every second with the local clock, without reading the chain.
  *
  * It is 0n before the period starts, and everything left in the instance once
  * the period ends.
  */
-export const accruedLovelace = (datum: VestingDatum, inInstance: bigint, now: number): bigint => {
-  const salary = datum.vesting.find((asset) => asset.policyId === "" && asset.assetName === "");
+export const accruedAmount = (datum: VestingDatum, inInstance: bigint, now: number): bigint => {
+  const [salary] = datum.vesting;
   if (salary === undefined || now < datum.startTime) return 0n;
   const stillLocked = salary.total - vestedQuantity(salary.total, datum.startTime, datum.endTime, now);
   const claimable = inInstance - stillLocked;
   return claimable > 0n ? claimable : 0n;
 };
 
-/** The schedule of a salary: its total in lovelace and when it starts and stops accruing. */
-export type Schedule = { total: bigint; startTime: number; endTime: number };
+/** The schedule of a salary: its asset, its total and when it starts and stops accruing. */
+export type Schedule = { asset: PayAsset; total: bigint; startTime: number; endTime: number };
 
-/** scheduleOf returns the schedule of the salary in ADA that `datum` locks, or null when it locks none. */
+/** scheduleOf returns the schedule of the salary that `datum` locks, or null when it locks none. */
 export const scheduleOf = (datum: VestingDatum): Schedule | null => {
-  const salary = datum.vesting.find((asset) => asset.policyId === "" && asset.assetName === "");
+  const [salary] = datum.vesting;
   if (salary === undefined) return null;
-  return { total: salary.total, startTime: datum.startTime, endTime: datum.endTime };
+  const { policyId, assetName, total } = salary;
+  return { asset: { policyId, assetName }, total, startTime: datum.startTime, endTime: datum.endTime };
 };
 
 /**
- * earnedAt returns the lovelace that `schedule` has accrued at `now`, with the
- * fraction of a lovelace that the chain rounds down. The meter draws it on
+ * earnedAt returns what `schedule` has accrued at `now`, in base units, with
+ * the fraction of a unit that the chain rounds down. The meter draws it on
  * every frame.
  */
 export const earnedAt = ({ total, startTime, endTime }: Schedule, now: number): number => {
@@ -39,9 +41,9 @@ export const earnedAt = ({ total, startTime, endTime }: Schedule, now: number): 
 };
 
 /**
- * claimableAt returns what `accruedLovelace` does for an instance that holds
- * `inInstance` lovelace, with the fraction of a lovelace that the chain rounds
- * down.
+ * claimableAt returns what `accruedAmount` does for an instance that holds
+ * `inInstance` of the salary's asset, with the fraction of a unit that the
+ * chain rounds down.
  */
 export const claimableAt = (schedule: Schedule, inInstance: bigint, now: number): number =>
   Math.max(0, Number(inInstance) - (Number(schedule.total) - earnedAt(schedule, now)));
@@ -69,17 +71,6 @@ export const periodPosition = ({ startTime, endTime }: Schedule, now: number): s
   const count = Math.ceil(span / unit.ms);
   const current = Math.min(count, Math.floor((now - startTime) / unit.ms) + 1);
   return `${unit.name} ${current} of ${count}`;
-};
-
-/** lovelaceOf returns the lovelace in a list of Mesh amounts. */
-export const lovelaceOf = (amount: { unit: string; quantity: string }[]): bigint =>
-  BigInt(amount.find((asset) => asset.unit === "lovelace")?.quantity ?? "0");
-
-/** formatAda formats lovelace as ADA with six decimals. */
-export const formatAda = (lovelace: bigint): string => {
-  const whole = lovelace / 1_000_000n;
-  const fraction = (lovelace % 1_000_000n).toString().padStart(6, "0");
-  return `${whole}.${fraction}`;
 };
 
 /**

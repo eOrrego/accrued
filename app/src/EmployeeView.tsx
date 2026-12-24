@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Market, Payroll, type Payslip, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
-import { accruedLovelace, claimableAt, formatAda, lovelaceOf, missesOther, scheduleOf } from "./accrued";
+import {
+  describeAsset,
+  fixedAmount,
+  formatAmount,
+  Market,
+  Payroll,
+  type Payslip,
+  type PayrollProvider,
+  quantityIn,
+  type SettingsDeployment,
+} from "accrued-off-chain";
+import { accruedAmount, claimableAt, missesOther, scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
-import { adaText } from "./employer";
 import { preview, Reading, Receipt } from "./Feedback";
-import { buyCost, latestDeadline, LISTING_OPTIONS, readListing } from "./market";
+import { buyCost, latestDeadline, LISTING_OPTIONS, readListing, sellBlocked } from "./market";
 import { Meter } from "./Meter";
 import { encodePayrollId } from "./payrolls";
 import { formatTime, useNow } from "./shared";
@@ -118,10 +127,10 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
     setReceipt(null);
     setBusy({ unit: slip.unit, step: "Building the listing" });
     try {
-      const { price, deadline } = readListing({
+      const { price, priceAsset, deadline } = readListing({
         priceText,
         openForMs,
-        remaining: lovelaceOf(slip.instance.output.amount),
+        remaining: quantityIn(slip.instance.output.amount, slip.datum.vesting[0]),
         datum: slip.datum,
         now: Date.now(),
       });
@@ -131,7 +140,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
         network: NETWORK,
         payslipPolicy: payroll.policy,
       });
-      const built = await market.list(slip.unit, price, deadline);
+      const built = await market.list(slip.unit, price, priceAsset, deadline);
       const txHash = await submitWithWallet(built, wallet, provider, (step) =>
         setBusy({ unit: slip.unit, step }),
       );
@@ -179,10 +188,12 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
         {rows?.map((row) => {
           const { slip } = row;
           const { startTime, endTime } = slip.datum;
-          const schedule = scheduleOf(slip.datum) ?? { total: 0n, startTime, endTime };
-          const { total } = schedule;
-          const inInstance = lovelaceOf(slip.instance.output.amount);
-          const claimable = accruedLovelace(slip.datum, inInstance, now);
+          const schedule = scheduleOf(slip.datum);
+          if (schedule === null) return null;
+          const { asset, total } = schedule;
+          const { ticker, decimals } = describeAsset(asset);
+          const inInstance = quantityIn(slip.instance.output.amount, asset);
+          const claimable = accruedAmount(slip.datum, inInstance, now);
           const claimed = total > inInstance ? total - inInstance : 0n;
           const accruing = now >= startTime && now < endTime;
           const working = busy?.unit === slip.unit;
@@ -190,7 +201,8 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
           const listing = selling === slip.unit && priceText.trim()
             ? preview(() => readListing({ priceText, openForMs, remaining: inInstance, datum: slip.datum, now }))
             : null;
-          const proceeds = listing?.value && buyCost(listing.value.price);
+          const proceeds = listing?.value && buyCost(listing.value.price, asset);
+          const unsellable = sellBlocked(slip.datum, now);
           return (
             <Slip
               key={slip.unit}
@@ -204,9 +216,9 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                 <>
                   <dl>
                     <dt>Salary</dt>
-                    <dd>{formatAda(total)} ADA</dd>
+                    <dd>{formatAmount(total, asset)}</dd>
                     <dt>Claimed</dt>
-                    <dd>{formatAda(claimed)} ADA</dd>
+                    <dd>{formatAmount(claimed, asset)}</dd>
                     <dt>Accrues from</dt>
                     <dd>{formatTime(startTime)}</dd>
                     <dt>Until</dt>
@@ -214,7 +226,7 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                   </dl>
                   <p className="hint">
                     {claimable > 0n
-                      ? "Claim sends accrued ADA to this wallet. Network fees apply."
+                      ? `Claim sends the accrued ${ticker} to this wallet. Network fees apply.`
                       : now < startTime
                         ? "You can claim once the salary starts accruing."
                         : accruing && inInstance > 0n
@@ -227,11 +239,11 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                   {selling === slip.unit ? (
                     <div className="sell">
                       <label className="field">
-                        <span className="label">Price in ADA, for the {formatAda(inInstance)} ADA left</span>
+                        <span className="label">Price in {ticker}, for the {formatAmount(inInstance, asset)} left</span>
                         <input
                           className="amount"
                           inputMode="decimal"
-                          placeholder="ADA"
+                          placeholder={ticker}
                           autoFocus
                           disabled={busy !== null}
                           aria-invalid={!!listing?.error}
@@ -262,11 +274,11 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                         {limit <= now ? (
                           "There is no time left for a buyer."
                         ) : listing?.error ? (
-                          `Enter more than 0 and at most ${adaText(inInstance)} ADA. Use up to 6 decimal places.`
+                          `Enter more than 0 and at most ${formatAmount(inInstance, asset)}. Use up to ${decimals} decimal places.`
                         ) : proceeds ? (
                           <>
-                            If sold, you get <strong>{adaText(proceeds.sellerGets)} ADA</strong> after
-                            the {adaText(proceeds.fee)} ADA market fee. The buyer gets the remaining salary.
+                            If sold, you get <strong>{formatAmount(proceeds.sellerGets, asset)}</strong> after
+                            the {formatAmount(proceeds.fee, asset)} market fee. The buyer gets the remaining salary.
                             {now + openForMs > limit && ` This listing closes early at ${formatTime(limit)}.`}
                           </>
                         ) : (
@@ -283,7 +295,9 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                       </p>
                     </div>
                   ) : (
-                    limit > now && (
+                    unsellable !== null ? (
+                      inInstance > 0n && now < slip.datum.recoveryTime && <p className="hint">{unsellable}</p>
+                    ) : (
                       <button
                         className="link"
                         onClick={() => {
@@ -304,11 +318,12 @@ export const EmployeeView = ({ wallet, provider, payrolls, onStart }: Props) => 
                 <Meter
                   rollIn
                   valueAt={(ms) => claimableAt(schedule, inInstance, ms)}
-                  lovelacePerSecond={accruing ? (Number(total) * 1000) / (endTime - startTime) : 0}
-                  maxLovelace={Number(total)}
+                  asset={asset}
+                  perSecond={accruing ? (Number(total) * 1000) / (endTime - startTime) : 0}
+                  max={Number(total)}
                 />
-                <span className="sr-only">{formatAda(claimable)}</span>
-                <span className="figure-unit">ADA</span>
+                <span className="sr-only">{fixedAmount(claimable, asset)}</span>
+                <span className="figure-unit">{ticker}</span>
               </p>
               <Ruler schedule={schedule} now={now} />
             </Slip>

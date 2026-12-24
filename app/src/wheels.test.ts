@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decimalsFor, wheelPositions, wholeDigitsFor } from "./wheels";
+import { decimalsFor, millionthsPerUnit, wheelPositions, wholeDigitsFor } from "./wheels";
 
 describe("decimalsFor", () => {
   it("shows four decimals for 1000 ADA over 30 days", () => {
@@ -20,6 +20,13 @@ describe("decimalsFor", () => {
 
   it("shows all six decimals for a salary that does not move", () => {
     expect(decimalsFor(0)).toBe(6);
+  });
+});
+
+describe("millionthsPerUnit", () => {
+  it("is one for an asset with six decimals and a million for one without decimals", () => {
+    expect(millionthsPerUnit(6)).toBe(1);
+    expect(millionthsPerUnit(0)).toBe(1_000_000);
   });
 });
 

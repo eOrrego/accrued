@@ -1,9 +1,19 @@
 import { useState } from "react";
-import { launchPayroll, type PayrollProvider, type SettingsDeployment } from "accrued-off-chain";
+import {
+  ADA,
+  describeAsset,
+  launchPayroll,
+  type PayrollProvider,
+  PREPROD_ASSETS,
+  type SettingsDeployment,
+  TUSDM,
+  unitOf,
+} from "accrued-off-chain";
 import { NETWORK, submitWithWallet, type Wallet } from "./chain";
-import { APPLY_DELAY_MS, readPayrollParams } from "./employer";
+import { APPLY_DELAY_MS, readPayrollParams, sellable, WINDOW_OPTIONS } from "./employer";
 import { preview } from "./Feedback";
 import { encodePayrollId, type PayrollTag, tagPayrolls } from "./payrolls";
+import { TUSDM_FAUCET_URL } from "./shared";
 
 type Props = {
   wallet: Wallet;
@@ -28,20 +38,21 @@ const TAG_NOTES: Record<PayrollTag, string> = {
  * transaction.
  */
 export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, onCreated }: Props) => {
-  const [maxAda, setMaxAda] = useState("1000");
-  const [windowMinutes, setWindowMinutes] = useState("2");
+  const [unit, setUnit] = useState(unitOf(TUSDM));
+  const [maxText, setMaxText] = useState("1000");
+  const [windowMs, setWindowMs] = useState<number>(WINDOW_OPTIONS[0].ms);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const rules = preview(() => readPayrollParams(maxAda, windowMinutes));
-  const invalidMax = rules.error?.includes("max per payslip");
-  const invalidWindow = rules.error?.includes("claim window");
+  const payAsset = PREPROD_ASSETS.find((asset) => unitOf(asset) === unit) ?? ADA;
+  const { ticker, decimals } = describeAsset(payAsset);
+  const rules = preview(() => readPayrollParams(maxText, windowMs, payAsset));
 
   const create = async () => {
     setError(null);
     let params;
     try {
-      params = readPayrollParams(maxAda, windowMinutes);
+      params = readPayrollParams(maxText, windowMs, payAsset);
     } catch (cause) {
       setError((cause as Error).message);
       return;
@@ -76,36 +87,67 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
           Only this wallet can pay periods, change the payroll and recover unclaimed salary.
         </p>
         <label className="field">
-          <span className="label">Maximum salary per payslip, in ADA</span>
+          <span className="label">Pay salaries in</span>
+          <select
+            disabled={step !== null}
+            value={unit}
+            onChange={(event) => {
+              setError(null);
+              setUnit(event.target.value);
+            }}
+          >
+            {[TUSDM, ...PREPROD_ASSETS.filter((asset) => asset !== TUSDM)].map((asset) => (
+              <option key={unitOf(asset)} value={unitOf(asset)}>
+                {asset.ticker}
+              </option>
+            ))}
+          </select>
+        </label>
+        {payAsset === TUSDM && (
+          <p className="hint">
+            tUSDM is the test version of the USDM stablecoin.{" "}
+            <a href={TUSDM_FAUCET_URL} target="_blank" rel="noreferrer">Get some for this wallet</a> before you pay.
+          </p>
+        )}
+        <label className="field">
+          <span className="label">Maximum salary per payslip, in {ticker}</span>
           <input
             inputMode="decimal"
             disabled={step !== null}
-            aria-invalid={invalidMax}
-            aria-describedby={invalidMax ? "rules-error" : undefined}
-            value={maxAda}
+            aria-invalid={rules.error !== null}
+            aria-describedby={rules.error ? "rules-error" : undefined}
+            value={maxText}
             onChange={(event) => {
               setError(null);
-              setMaxAda(event.target.value);
+              setMaxText(event.target.value);
             }}
           />
         </label>
         <label className="field">
-          <span className="label">Minutes employees keep to claim after a period ends</span>
-          <input
-            inputMode="numeric"
+          <span className="label">Time employees keep to claim after a period ends</span>
+          <select
             disabled={step !== null}
-            aria-invalid={invalidWindow}
-            aria-describedby={invalidWindow ? "rules-error" : undefined}
-            value={windowMinutes}
+            value={windowMs}
             onChange={(event) => {
               setError(null);
-              setWindowMinutes(event.target.value);
+              setWindowMs(Number(event.target.value));
             }}
-          />
+          >
+            {WINDOW_OPTIONS.map(({ label, ms }) => (
+              <option key={ms} value={ms}>
+                {label}
+              </option>
+            ))}
+          </select>
         </label>
+        {!sellable(windowMs) && (
+          <p className="hint">
+            Payslips of this payroll cannot be sold: the market asks for at least 7 days to claim.
+          </p>
+        )}
         {rules.error && (
           <p className="error" id="rules-error">
-            {invalidMax ? "Enter more than 0 ADA with up to 6 decimal places." : "Enter a whole number of minutes above 0."}
+            Enter more than 0 {ticker} with up to {decimals} decimal places.
           </p>
         )}
         <p className="summary">

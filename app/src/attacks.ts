@@ -13,6 +13,7 @@ import { claimParts, slotStart, type VestingDatum } from "@contracts-library/mes
 import {
   chainTime,
   claimWithPayslipParts,
+  lockFloor,
   Payroll,
   type PayrollProvider,
   type SettingsDeployment,
@@ -68,6 +69,7 @@ const bareClaim = (t: Target): PartEntry[] =>
     datum: t.datum,
     validFrom: t.validFrom,
     authorizer: { scriptCbor: t.payroll.payslip.code },
+    minUtxoLovelace: lockFloor(t.datum.vesting[0]),
   });
 
 /** honestClaim is the claim the payslip holder builds: it spends the UTxO that holds the payslip. */

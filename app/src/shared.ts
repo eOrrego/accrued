@@ -25,5 +25,8 @@ export const formatDay = (ms: number) => new Date(ms).toLocaleDateString("en-US"
 /** shortAddress keeps the start and the end of a bech32 address. */
 export const shortAddress = (address: string) => `${address.slice(0, 15)}…${address.slice(-6)}`;
 
+/** The page that hands out tUSDM, the test version of USDM on preprod. */
+export const TUSDM_FAUCET_URL = "https://tusdm.moneta.global";
+
 /** The repository of the project. */
 export const REPOSITORY = "https://github.com/eOrrego/accrued";

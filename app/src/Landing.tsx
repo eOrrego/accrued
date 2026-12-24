@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import type { PayrollProvider } from "accrued-off-chain";
-import { earnedAt, formatAda, type Schedule } from "./accrued";
+import { describeAsset, fixedAmount, formatAmount, type PayrollProvider } from "accrued-off-chain";
+import { earnedAt, type Schedule } from "./accrued";
 import { NETWORK } from "./chain";
-import { adaText } from "./employer";
 import { Meter } from "./Meter";
 import { PaymentFlow } from "./PaymentFlow";
-import { explorer, formatDay, REPOSITORY, useNow } from "./shared";
+import { explorer, formatDay, REPOSITORY, TUSDM_FAUCET_URL, useNow } from "./shared";
 import { exampleSchedule, readShowcase, SHOWCASE_PAY_TX, showcaseAt } from "./showcase";
 import { Ruler, Slip } from "./Slip";
 
@@ -21,7 +20,7 @@ const LACE_URL = "https://www.lace.io";
 const FAUCET_URL = "https://docs.cardano.org/cardano-testnets/tools/faucet";
 const READ_TIMEOUT_MS = 6000;
 
-const lovelacePerSecond = ({ total, startTime, endTime }: Schedule) =>
+const perSecond = ({ total, startTime, endTime }: Schedule) =>
   (Number(total) * 1000) / (endTime - startTime);
 
 /**
@@ -70,14 +69,15 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
 
   const showcase = paid === undefined ? null : showcaseAt(paid, example, now);
   const schedule = showcase?.schedule ?? example;
-  const rate = lovelacePerSecond(schedule);
+  const { asset } = schedule;
+  const rate = perSecond(schedule);
 
   return (
     <>
       <section className="hero">
         <h1>Get paid every second.</h1>
         <p className="lead">
-          accrued locks a salary on Cardano and releases it as it is earned. The employee claims what
+          accrued locks a salary in a stablecoin on Cardano and releases it as it is earned. The employee claims what
           has accrued at any moment, or sells the payslip to get the rest today.
         </p>
         <div className="hero-actions">
@@ -104,7 +104,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
         reading={showcase === null}
         title={
           showcase?.live === false
-            ? `A salary of ${adaText(schedule.total)} ADA over 30 days`
+            ? `A salary of ${formatAmount(schedule.total, asset)} over 30 days`
             : "Payslip of the demo payroll"
         }
         status={
@@ -118,7 +118,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
           <div className="facts">
             <dl>
               <dt>Salary</dt>
-              <dd>{showcase && `${adaText(schedule.total)} ADA`}</dd>
+              <dd>{showcase && formatAmount(schedule.total, asset)}</dd>
               <dt>Accrues from</dt>
               <dd>{showcase && formatDay(schedule.startTime)}</dd>
               <dt>Until</dt>
@@ -142,16 +142,17 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
             <Meter
               key={showcase.live ? "live" : "example"}
               valueAt={(ms) => earnedAt(schedule, ms)}
-              lovelacePerSecond={rate}
-              maxLovelace={Number(schedule.total)}
+              asset={asset}
+              perSecond={rate}
+              max={Number(schedule.total)}
               size="hero"
               rollIn
             />
           )}
-          {showcase && <span className="sr-only">{formatAda(BigInt(Math.floor(earnedAt(schedule, now))))}</span>}
-          <span className="figure-unit">ADA</span>
+          {showcase && <span className="sr-only">{fixedAmount(BigInt(Math.floor(earnedAt(schedule, now))), asset)}</span>}
+          <span className="figure-unit">{describeAsset(asset).ticker}</span>
           <span className="figure-rate">
-            {showcase && `${formatAda(BigInt(Math.round(rate)))} ADA every second`}
+            {showcase && `${formatAmount(BigInt(Math.round(rate)), asset)} every second`}
           </span>
         </p>
         {showcase ? <Ruler schedule={schedule} now={now} /> : <div className="ruler skeleton" />}
@@ -196,10 +197,11 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
             </p>
           </li>
           <li>
-            <h3>Switch to {NETWORK} and get test ADA</h3>
+            <h3>Switch to {NETWORK} and get test funds</h3>
             <p>
               Select {NETWORK} in the network settings of the wallet, ask the{" "}
-              <a href={FAUCET_URL}>faucet</a> for test ADA and reload this page.
+              <a href={FAUCET_URL}>faucet</a> for test ADA, which pays the fees, and{" "}
+              <a href={TUSDM_FAUCET_URL}>Moneta</a> for tUSDM, the test stablecoin. Then reload this page.
             </p>
           </li>
           <li>
@@ -215,7 +217,7 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
       <footer className="foot">
         <p>
           Built for the Cardano DevX Hackathon 2026 with cardano-init and the vesting and Settings
-          contracts of ContractsLibrary. The contracts are not audited, so it runs with test ADA only.
+          contracts of ContractsLibrary. The contracts are not audited, so it runs with test funds only.
         </p>
         <p>
           <a href={REPOSITORY}>Source on GitHub</a>

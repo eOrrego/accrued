@@ -1,13 +1,16 @@
 import { type CSSProperties, Fragment, useLayoutEffect, useRef } from "react";
-import { decimalsFor, wheelPositions, wholeDigitsFor } from "./wheels";
+import { describeAsset, type PayAsset } from "accrued-off-chain";
+import { decimalsFor, millionthsPerUnit, wheelPositions, wholeDigitsFor } from "./wheels";
 
 type Props = {
-  /** The lovelace to show at a moment given in POSIX milliseconds. */
+  /** The asset of the amount, which sets where the decimal point goes. */
+  asset: PayAsset;
+  /** The base units to show at a moment given in POSIX milliseconds. */
   valueAt: (ms: number) => number;
   /** How fast the amount grows, which sets how many decimals the meter shows. */
-  lovelacePerSecond: number;
+  perSecond: number;
   /** The largest amount the meter has to show, which sets its whole wheels. */
-  maxLovelace: number;
+  max: number;
   size?: "hero" | "card";
   /** Rolls the wheels up from zero when the meter appears. */
   rollIn?: boolean;
@@ -19,7 +22,7 @@ const ROLL_IN_MS = 1000;
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 
 /**
- * Meter shows an amount of ADA on wheels that turn like a mechanical counter.
+ * Meter shows an amount of `asset` on wheels that turn like a mechanical counter.
  * It draws `valueAt` on every animation frame without rendering React again,
  * rolling during the intro and flipping only changed digits after it. Whole wheels
  * that still show a leading zero are dimmed.
@@ -27,9 +30,10 @@ const easeOut = (t: number) => 1 - (1 - t) ** 4;
  * With reduced motion, the wheels rest on their digits and change once a
  * second.
  */
-export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", rollIn = false }: Props) => {
-  const decimals = decimalsFor(lovelacePerSecond);
-  const whole = wholeDigitsFor(maxLovelace);
+export const Meter = ({ asset, valueAt, perSecond, max, size = "card", rollIn = false }: Props) => {
+  const scale = millionthsPerUnit(describeAsset(asset).decimals);
+  const decimals = decimalsFor(perSecond * scale);
+  const whole = wholeDigitsFor(max * scale);
   const wheels = useRef<(HTMLSpanElement | null)[]>([]);
   const value = useRef(valueAt);
   value.current = valueAt;
@@ -45,11 +49,11 @@ export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", 
       const now = Date.now();
       const intro = animateIntro ? easeOut(Math.min(1, (performance.now() - appeared) / ROLL_IN_MS)) : 1;
       if (intro === 1) introduced.current = true;
-      const lovelace = value.current(now) * intro;
-      wheelPositions(lovelace, whole, decimals, intro < 1).forEach((position, i) => {
+      const millionths = value.current(now) * scale * intro;
+      wheelPositions(millionths, whole, decimals, intro < 1).forEach((position, i) => {
         const wheel = wheels.current[i];
         if (!wheel) return;
-        const leadingZero = i < whole - 1 && lovelace < 10 ** (whole - 1 - i) * 1_000_000;
+        const leadingZero = i < whole - 1 && millionths < 10 ** (whole - 1 - i) * 1_000_000;
         const opacity = leadingZero ? "0.3" : "1";
         if (previous[i] === position && wheel.style.opacity === opacity) return;
         const flap = wheel.lastElementChild as HTMLSpanElement;
@@ -73,7 +77,7 @@ export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", 
     };
     const tick = () => {
       draw();
-      if (introduced.current && lovelacePerSecond === 0) {
+      if (introduced.current && perSecond === 0) {
         timer = window.setInterval(draw, 1000);
         return;
       }
@@ -108,7 +112,7 @@ export const Meter = ({ valueAt, lovelacePerSecond, maxLovelace, size = "card", 
       document.removeEventListener("visibilitychange", visibility);
       motion.removeEventListener("change", start);
     };
-  }, [whole, decimals, rollIn, lovelacePerSecond]);
+  }, [whole, decimals, rollIn, perSecond, scale]);
 
   // Reserve room for the decimal point as well as the wheel widths and gaps.
   const widthInEm = (whole + decimals) * 0.81 + (decimals ? 0.5 : 0);
