@@ -17,7 +17,7 @@ import { buyBlocked, type BuyCost, buyCost } from "./market";
  * its transaction on the app's network, or null to show the example payslip.
  */
 export const SHOWCASE_PAY_TX: string | null =
-  "a2c8b7ca2e2e224cd03caf913cebef96599378ad73db38da465041201f62bb72";
+  "f25357b235fadac60b2011a5714a43bcb9bed499b920717af89acaa7fa68cf80";
 
 const DAY_MS = 86_400_000;
 

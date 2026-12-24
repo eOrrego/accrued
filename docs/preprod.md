@@ -10,51 +10,61 @@ accruedTest is a token without value that the employer minted for this run. The 
 
 | Step | Transaction |
 |---|---|
-| Mint 10,000 accruedTest | [`67848085f5178bc28bc6a57f3ec7ed2aba695d7d16561817406401ce8c5aabaa`](https://preprod.cardanoscan.io/transaction/67848085f5178bc28bc6a57f3ec7ed2aba695d7d16561817406401ce8c5aabaa) |
-| Launch: 7-day window | [`dc3d302018dad356bbabd643ec2e89c0723c7851cd8fcb380847b356829535c0`](https://preprod.cardanoscan.io/transaction/dc3d302018dad356bbabd643ec2e89c0723c7851cd8fcb380847b356829535c0) |
-| Launch: 2-minute window | [`628331fd5c3ed18c3beeb9f992a63f5512c1e2ee98005d622fbaa5097ff7350a`](https://preprod.cardanoscan.io/transaction/628331fd5c3ed18c3beeb9f992a63f5512c1e2ee98005d622fbaa5097ff7350a) |
-| Send 100 accruedTest to the investor | [`8f2d5bcf0dac360885e1d9f4a2f204b8b9dae3e9494f62d063d3ac755f245124`](https://preprod.cardanoscan.io/transaction/8f2d5bcf0dac360885e1d9f4a2f204b8b9dae3e9494f62d063d3ac755f245124) |
-| Pay: Ana 50 and Bruno 20 accruedTest | [`9a494cb58fc61a78929fa96cb3203cd2220293c3c3ddb1ce564bdf2ec93df60c`](https://preprod.cardanoscan.io/transaction/9a494cb58fc61a78929fa96cb3203cd2220293c3c3ddb1ce564bdf2ec93df60c) |
-| Pay: 5 accruedTest with a 2-minute window | [`27f5ac5d484d4b18656d8a8dcd355848ca951f5c787c295430401099311d6eea`](https://preprod.cardanoscan.io/transaction/27f5ac5d484d4b18656d8a8dcd355848ca951f5c787c295430401099311d6eea) |
-| Claim: Bruno, part of 20 accruedTest | [`3e102b437b2701977bad03d42e82f42c3142fe81440fdf62ce5d8e22b0e4d1c3`](https://preprod.cardanoscan.io/transaction/3e102b437b2701977bad03d42e82f42c3142fe81440fdf62ce5d8e22b0e4d1c3) |
-| List: Ana, 50 accruedTest for 48 | [`c6074ae995b67445670d2bb78ccd57fef2f892ef8d8b3457d52707412dcc0982`](https://preprod.cardanoscan.io/transaction/c6074ae995b67445670d2bb78ccd57fef2f892ef8d8b3457d52707412dcc0982) |
-| Buy: the investor pays 48 accruedTest | [`ee576e1a1a6a5e86267867365479947a1616dc6575132848840d8868fdbfe274`](https://preprod.cardanoscan.io/transaction/ee576e1a1a6a5e86267867365479947a1616dc6575132848840d8868fdbfe274) |
-| List: Bruno, a payslip with a 2-minute window | [`9708a9b0ad571558c8e0e4c775221b74cbbdf43080c64b17f671cb987822697f`](https://preprod.cardanoscan.io/transaction/9708a9b0ad571558c8e0e4c775221b74cbbdf43080c64b17f671cb987822697f) |
-| Withdraw: Bruno takes the listing back | [`416eccc48c893ca790c687bba159aecb6a68a7b09f9d1291a9d8d8588b6aff12`](https://preprod.cardanoscan.io/transaction/416eccc48c893ca790c687bba159aecb6a68a7b09f9d1291a9d8d8588b6aff12) |
-| Recover: 5 accruedTest that nobody claimed | [`0274294c29e32342548689efdb6c1ce2be3209dd992cd8e4bb6f82f1c9a21127`](https://preprod.cardanoscan.io/transaction/0274294c29e32342548689efdb6c1ce2be3209dd992cd8e4bb6f82f1c9a21127) |
-| Pause: propose | [`bbd74f6293b8482959c6424d9db1fa3383a74ff3c3aabaf1d0b26ddee72a78d3`](https://preprod.cardanoscan.io/transaction/bbd74f6293b8482959c6424d9db1fa3383a74ff3c3aabaf1d0b26ddee72a78d3) |
-| Pause: apply | [`a00d1ef0a2e1b3499027103e0327abf35e85fcdddc338919637224b5acf2ec35`](https://preprod.cardanoscan.io/transaction/a00d1ef0a2e1b3499027103e0327abf35e85fcdddc338919637224b5acf2ec35) |
-| Claim: the investor, 50 accruedTest | [`859d3d42129e4b5b0866e025297015c9188adb339981513f8d76e594a5c76d29`](https://preprod.cardanoscan.io/transaction/859d3d42129e4b5b0866e025297015c9188adb339981513f8d76e594a5c76d29) |
-| Claim: Bruno, the rest | [`42e27feef7b84708e86b37b573bead455e3ffa8a9284078bd01f21cce92de498`](https://preprod.cardanoscan.io/transaction/42e27feef7b84708e86b37b573bead455e3ffa8a9284078bd01f21cce92de498) |
+| Mint 10,000 accruedTest | [`877dd9cc186420d61b695924c29328e833450baa68903fe18f3c4199b376b87f`](https://preprod.cardanoscan.io/transaction/877dd9cc186420d61b695924c29328e833450baa68903fe18f3c4199b376b87f) |
+| Launch: 7-day window | [`59e19fb36a084cd866f657595dbff92ac29247a6512c0ee481c95bd18eca06d8`](https://preprod.cardanoscan.io/transaction/59e19fb36a084cd866f657595dbff92ac29247a6512c0ee481c95bd18eca06d8) |
+| Launch: 2-minute window | [`ad4494322a2418e62e3dbcf96d37ec611b0502c791e1359721f1a5c4c2896ba0`](https://preprod.cardanoscan.io/transaction/ad4494322a2418e62e3dbcf96d37ec611b0502c791e1359721f1a5c4c2896ba0) |
+| Send 100 accruedTest to the investor | [`7ce8c992b40ed5ee9e2f6b7cf82c8fd15cc5ce0346871a92d038bce58b555bc0`](https://preprod.cardanoscan.io/transaction/7ce8c992b40ed5ee9e2f6b7cf82c8fd15cc5ce0346871a92d038bce58b555bc0) |
+| Pay: Ana 50 and Bruno 20 accruedTest | [`aad6d65ec48441c702e7c2b9528b9b5336a6c3d545db794c4b0f36c347d3c64d`](https://preprod.cardanoscan.io/transaction/aad6d65ec48441c702e7c2b9528b9b5336a6c3d545db794c4b0f36c347d3c64d) |
+| Pay: 5 accruedTest with a 2-minute window | [`1a8bc99efa1e6b6965d8b8ce783c5c06031769462cd2f3dce0ff7ca0cb2fc63c`](https://preprod.cardanoscan.io/transaction/1a8bc99efa1e6b6965d8b8ce783c5c06031769462cd2f3dce0ff7ca0cb2fc63c) |
+| Claim: Bruno, part of 20 accruedTest | [`b413920873976eca9181583984dc95b66540f4b845f91ac869c706a518e188fa`](https://preprod.cardanoscan.io/transaction/b413920873976eca9181583984dc95b66540f4b845f91ac869c706a518e188fa) |
+| List: Ana, 50 accruedTest for 48 | [`2904facf8ee89cb7ab3833ea13a2d004abb46ec257706e6fc50a36d6b63f67ab`](https://preprod.cardanoscan.io/transaction/2904facf8ee89cb7ab3833ea13a2d004abb46ec257706e6fc50a36d6b63f67ab) |
+| Buy: the investor pays 48 accruedTest | [`34c61f992263c13961b3eafe856a19eff8c0dd09df77af47e5474b2fcaea900c`](https://preprod.cardanoscan.io/transaction/34c61f992263c13961b3eafe856a19eff8c0dd09df77af47e5474b2fcaea900c) |
+| List: Bruno, a payslip with a 2-minute window | [`fb25b17b7468cc372d7f1e949611a24af17a4934663736039458742ee699bf04`](https://preprod.cardanoscan.io/transaction/fb25b17b7468cc372d7f1e949611a24af17a4934663736039458742ee699bf04) |
+| Withdraw: Bruno takes the listing back | [`a789952af68cb4c103cdff411d2fdf30683b7a292aa6057fd878fcfe785c6a4c`](https://preprod.cardanoscan.io/transaction/a789952af68cb4c103cdff411d2fdf30683b7a292aa6057fd878fcfe785c6a4c) |
+| Recover: 5 accruedTest that nobody claimed | [`61262ba6968a1504f30aa293c1ebaf1079cd6ed4aa832508c7a4d5809e6656be`](https://preprod.cardanoscan.io/transaction/61262ba6968a1504f30aa293c1ebaf1079cd6ed4aa832508c7a4d5809e6656be) |
+| Pause: propose | [`7827505a1be0d0d2a4a7d7949d1736d50c8ed895e16dbc4b95df6cfc1f376a94`](https://preprod.cardanoscan.io/transaction/7827505a1be0d0d2a4a7d7949d1736d50c8ed895e16dbc4b95df6cfc1f376a94) |
+| Pause: apply | [`9a3e7241c5ed43e44b0e11a0fcd0f0d41ff7e84154fbaae650ad04e7d98489e8`](https://preprod.cardanoscan.io/transaction/9a3e7241c5ed43e44b0e11a0fcd0f0d41ff7e84154fbaae650ad04e7d98489e8) |
+| Claim: the investor, 50 accruedTest | [`048c0882d7076fc5f4bf30b7a453679036494066d23b75d44aa93a4e2dccc7fc`](https://preprod.cardanoscan.io/transaction/048c0882d7076fc5f4bf30b7a453679036494066d23b75d44aa93a4e2dccc7fc) |
+| Claim: Bruno, the rest | [`cdb3a480869896a8f967627500243ff64954fb47393f3c08c98162c77e829a60`](https://preprod.cardanoscan.io/transaction/cdb3a480869896a8f967627500243ff64954fb47393f3c08c98162c77e829a60) |
 
 ## Salaries in ADA
 
 | Step | Transaction |
 |---|---|
-| Launch: 7-day window | [`d008015e1661f24e1c7950e6e25bf5bf4940c9d7b20e78e5bcf278b3b93d7e36`](https://preprod.cardanoscan.io/transaction/d008015e1661f24e1c7950e6e25bf5bf4940c9d7b20e78e5bcf278b3b93d7e36) |
-| Launch: 2-minute window | [`9f967cd2de77ea800d13522d9a5f122885b55c0d9f2d9f231ca8a145ca33c0d0`](https://preprod.cardanoscan.io/transaction/9f967cd2de77ea800d13522d9a5f122885b55c0d9f2d9f231ca8a145ca33c0d0) |
-| Send 100 ADA to the investor | [`d175298f8c36ed890d4c566f6e10207dfe7894592b947168d8a6046a1e787356`](https://preprod.cardanoscan.io/transaction/d175298f8c36ed890d4c566f6e10207dfe7894592b947168d8a6046a1e787356) |
-| Pay: Ana 50 and Bruno 20 ADA | [`2902f6041891c8a4c160516b18097ae1314fbdaee328a9bd4658aecfc0febf47`](https://preprod.cardanoscan.io/transaction/2902f6041891c8a4c160516b18097ae1314fbdaee328a9bd4658aecfc0febf47) |
-| Pay: 5 ADA with a 2-minute window | [`fa51ff15445d2622363ae7d361b8b365a88c08e1fbcf54564ae6e71c221b7128`](https://preprod.cardanoscan.io/transaction/fa51ff15445d2622363ae7d361b8b365a88c08e1fbcf54564ae6e71c221b7128) |
-| Claim: Bruno, part of 20 ADA | [`8afcda458f5762c223a4faea4c6dd5779edf4281b812e950599d30079cd63566`](https://preprod.cardanoscan.io/transaction/8afcda458f5762c223a4faea4c6dd5779edf4281b812e950599d30079cd63566) |
-| List: Ana, 50 ADA for 48 | [`8f42682c68779ff358e547546def94a6dc244336bbd7e621da7665e715ac4a10`](https://preprod.cardanoscan.io/transaction/8f42682c68779ff358e547546def94a6dc244336bbd7e621da7665e715ac4a10) |
-| Buy: the investor pays 48 ADA | [`368d13cd82476f8f03cb460fbea58dc844385c6da6894986a8f7fee1b5197e45`](https://preprod.cardanoscan.io/transaction/368d13cd82476f8f03cb460fbea58dc844385c6da6894986a8f7fee1b5197e45) |
-| List: Bruno, a payslip with a 2-minute window | [`31de1fb401cc3e5e23e93858f9914167e7b6b199ba397fe76d89fdfcd1770457`](https://preprod.cardanoscan.io/transaction/31de1fb401cc3e5e23e93858f9914167e7b6b199ba397fe76d89fdfcd1770457) |
-| Withdraw: Bruno takes the listing back | [`1a25d2dacf62ce2456393f5b936a69eaa8534bce4c752b39aaf4b28f883f5408`](https://preprod.cardanoscan.io/transaction/1a25d2dacf62ce2456393f5b936a69eaa8534bce4c752b39aaf4b28f883f5408) |
-| Recover: 5 ADA that nobody claimed | [`7a1d32e2b8837067ab1d41b5dfa0b85abe3d4e11091ee76031a6928f8bbacd7a`](https://preprod.cardanoscan.io/transaction/7a1d32e2b8837067ab1d41b5dfa0b85abe3d4e11091ee76031a6928f8bbacd7a) |
-| Pause: propose | [`0050a5fa0bb34cffae69918ac015e17b32791c88ad96358b3da9afc27a8fcb7b`](https://preprod.cardanoscan.io/transaction/0050a5fa0bb34cffae69918ac015e17b32791c88ad96358b3da9afc27a8fcb7b) |
-| Pause: apply | [`978965fdc919aa195f445138dee1287c873407280a9030e623050d61cd431e11`](https://preprod.cardanoscan.io/transaction/978965fdc919aa195f445138dee1287c873407280a9030e623050d61cd431e11) |
-| Claim: the investor, 50 ADA | [`32f1590a9e8d2391d613f0f26f658b10382a69fe1f084f081e04325745594cae`](https://preprod.cardanoscan.io/transaction/32f1590a9e8d2391d613f0f26f658b10382a69fe1f084f081e04325745594cae) |
-| Claim: Bruno, the rest | [`891c854488ebc0256afe0cff79b2e922013578d1342882016fdb9591d46aecc8`](https://preprod.cardanoscan.io/transaction/891c854488ebc0256afe0cff79b2e922013578d1342882016fdb9591d46aecc8) |
-| Offer: pay Bruno 30 ADA over an hour | [`644e34680301be3931b19e55fbfbbdeba880778c5432b0797e24546e3381fb14`](https://preprod.cardanoscan.io/transaction/644e34680301be3931b19e55fbfbbdeba880778c5432b0797e24546e3381fb14) |
-| Offer: list for 27 | [`2c175019e077056e102eb2f36e2910b5cd97970a8d62158cf6c6dc4187acd51b`](https://preprod.cardanoscan.io/transaction/2c175019e077056e102eb2f36e2910b5cd97970a8d62158cf6c6dc4187acd51b) |
-| Offer: withdraw | [`e66402c843e0d385f740e75359c2a0d3c8c444571c5be8ea3d6035e2419a0a45`](https://preprod.cardanoscan.io/transaction/e66402c843e0d385f740e75359c2a0d3c8c444571c5be8ea3d6035e2419a0a45) |
-| Showcase: the investor returns 100 ADA | [`0c62742e46d17208b6d9b12bb1d31648720e67d584b8ca80e6eb2b0d48872e8b`](https://preprod.cardanoscan.io/transaction/0c62742e46d17208b6d9b12bb1d31648720e67d584b8ca80e6eb2b0d48872e8b) |
-| Pay: 30 days, Ana 100 and the employer 5 ADA | [`a2c8b7ca2e2e224cd03caf913cebef96599378ad73db38da465041201f62bb72`](https://preprod.cardanoscan.io/transaction/a2c8b7ca2e2e224cd03caf913cebef96599378ad73db38da465041201f62bb72) |
+| Launch: 7-day window | [`61e9a174443b0462c565f715bef4d79fdfec8533066d7d65d32ceaf754b79545`](https://preprod.cardanoscan.io/transaction/61e9a174443b0462c565f715bef4d79fdfec8533066d7d65d32ceaf754b79545) |
+| Launch: 2-minute window | [`b4e06390216a44945a7097830bd5db38f4b4bb65a067c6a4d6feee238a929574`](https://preprod.cardanoscan.io/transaction/b4e06390216a44945a7097830bd5db38f4b4bb65a067c6a4d6feee238a929574) |
+| Send 40 ADA to the investor | [`87dc1532a5ba65d1a9e29702ab62252857ab0c5fad01b14bad66bb1875680360`](https://preprod.cardanoscan.io/transaction/87dc1532a5ba65d1a9e29702ab62252857ab0c5fad01b14bad66bb1875680360) |
+| Pay: Ana 50 and Bruno 20 ADA | [`9c9b00dbde9638213afbd33a3dc8bf9d6b782cdd3cbde82405010df6feddce25`](https://preprod.cardanoscan.io/transaction/9c9b00dbde9638213afbd33a3dc8bf9d6b782cdd3cbde82405010df6feddce25) |
+| Pay: 5 ADA with a 2-minute window | [`05144697aeb2cbb08c780a233ffce22472cdcc1757ff55cfc566a20e5e12c9f7`](https://preprod.cardanoscan.io/transaction/05144697aeb2cbb08c780a233ffce22472cdcc1757ff55cfc566a20e5e12c9f7) |
+| Claim: Bruno, part of 20 ADA | [`ffb8adaa35b8216c71ff35080d30828c5ff063adc53cff747fc414ff2a2fa406`](https://preprod.cardanoscan.io/transaction/ffb8adaa35b8216c71ff35080d30828c5ff063adc53cff747fc414ff2a2fa406) |
+| List: Ana, 50 ADA for 48 | [`4f099a905316dd95303ed29ea77446d5e35d2b0819115202e6540e4fbc230a6a`](https://preprod.cardanoscan.io/transaction/4f099a905316dd95303ed29ea77446d5e35d2b0819115202e6540e4fbc230a6a) |
+| Buy: the investor pays 48 ADA | [`9b34a5db757b4dbd1f588a9cdf64929df63f76782840f227781787cc66e59c23`](https://preprod.cardanoscan.io/transaction/9b34a5db757b4dbd1f588a9cdf64929df63f76782840f227781787cc66e59c23) |
+| List: Bruno, a payslip with a 2-minute window | [`639a90e57ed2bb4413d637bb1d7b31f9abeb14925f825cb5611c5b38e55a3bb3`](https://preprod.cardanoscan.io/transaction/639a90e57ed2bb4413d637bb1d7b31f9abeb14925f825cb5611c5b38e55a3bb3) |
+| Withdraw: Bruno takes the listing back | [`7168a2a2504f413f02f01efe6fb2af3de9933ba1f9e9b0f4cb4307f5c4e684ea`](https://preprod.cardanoscan.io/transaction/7168a2a2504f413f02f01efe6fb2af3de9933ba1f9e9b0f4cb4307f5c4e684ea) |
+| Recover: 5 ADA that nobody claimed | [`4d73f0652cfe29c5972538eec75c1e12de399cd4031768f58ad689ff2deff795`](https://preprod.cardanoscan.io/transaction/4d73f0652cfe29c5972538eec75c1e12de399cd4031768f58ad689ff2deff795) |
+| Pause: propose | [`8300db0d7198b4efda49bf711eb7453888939550d042f5a7bfe70d5350069fa7`](https://preprod.cardanoscan.io/transaction/8300db0d7198b4efda49bf711eb7453888939550d042f5a7bfe70d5350069fa7) |
+| Pause: apply | [`d0ec5e5506ef90391b8dcc234f40b89b08ce7f1351fab6f09585037d754171d2`](https://preprod.cardanoscan.io/transaction/d0ec5e5506ef90391b8dcc234f40b89b08ce7f1351fab6f09585037d754171d2) |
+| Claim: the investor, 50 ADA | [`cc4f5d41547e76e9dec5c5cae64e0d3a358000d5bc938d6575d34183f02d5a97`](https://preprod.cardanoscan.io/transaction/cc4f5d41547e76e9dec5c5cae64e0d3a358000d5bc938d6575d34183f02d5a97) |
+| Claim: Bruno, the rest | [`72b870cf89b5a91768f357d973e85a6c03d21e360af8202c77ab2c2620a82e02`](https://preprod.cardanoscan.io/transaction/72b870cf89b5a91768f357d973e85a6c03d21e360af8202c77ab2c2620a82e02) |
+| Pay: 30 days, Ana 100, Bruno 30 and the employer 5 ADA | [`f25357b235fadac60b2011a5714a43bcb9bed499b920717af89acaa7fa68cf80`](https://preprod.cardanoscan.io/transaction/f25357b235fadac60b2011a5714a43bcb9bed499b920717af89acaa7fa68cf80) |
+| List: Bruno, the 30 ADA of 30 days for 27 | [`a5fc4c77a6cfcf9dcdf5aa08046ed6951d275cff3e8a203b61dad04a75cac66f`](https://preprod.cardanoscan.io/transaction/a5fc4c77a6cfcf9dcdf5aa08046ed6951d275cff3e8a203b61dad04a75cac66f) |
+
+## A payroll of a team
+
+Two of three members approve each transaction of this payroll. The first one builds and signs it, and the second one reads it from its CBOR, signs it and sends it.
+
+| Step | Transaction |
+|---|---|
+| Register the team | [`bee828b703cf2e206e39235172d02f1aca73be1ee55140dbe7c00407a5c0a2f1`](https://preprod.cardanoscan.io/transaction/bee828b703cf2e206e39235172d02f1aca73be1ee55140dbe7c00407a5c0a2f1) |
+| Launch: a team, 2 of 3 | [`e875f9c90dce78fe63a907cec54a8510b4de1298a6900902bfa186044dcafdd3`](https://preprod.cardanoscan.io/transaction/e875f9c90dce78fe63a907cec54a8510b4de1298a6900902bfa186044dcafdd3) |
+| Pay: 10 ADA, approved by two | [`84ba03a7dce2494b4f6fcbe620006348bc2be0a418887f25e3dd3da19a1d90e6`](https://preprod.cardanoscan.io/transaction/84ba03a7dce2494b4f6fcbe620006348bc2be0a418887f25e3dd3da19a1d90e6) |
+| Recover: 10 ADA, approved by two | [`b5f79dd5679f838c60c062c98eb6351b4544f6b8a00e40a21807b30bb3545e33`](https://preprod.cardanoscan.io/transaction/b5f79dd5679f838c60c062c98eb6351b4544f6b8a00e40a21807b30bb3545e33) |
+| Pause: propose, approved by two | [`237b1000d46091bb194e825a9adb11b4351b0f8c30d70b9673e232c1aed3ddd5`](https://preprod.cardanoscan.io/transaction/237b1000d46091bb194e825a9adb11b4351b0f8c30d70b9673e232c1aed3ddd5) |
+| Pause: apply, approved by two | [`be4fe3d25d8cd9cb22baa0a018e7fb3a2d275c27858afad6c1f71cf84cf0b044`](https://preprod.cardanoscan.io/transaction/be4fe3d25d8cd9cb22baa0a018e7fb3a2d275c27858afad6c1f71cf84cf0b044) |
 
 ## Transactions the node rejected
 
-Each one copies an honest transaction of the runs, changes one thing and was signed and sent to a preprod node. The node ran the scripts, rejected it for a failed script and took no collateral, so none is on the chain.
+Each one copies an honest transaction of the runs, changes one thing and was signed and sent to a preprod node. The node rejected it for a failed script and took no collateral, so none is on the chain.
 
 | Transaction | Rejected by | Tried in |
 |---|---|---|
@@ -70,6 +80,10 @@ Each one copies an honest transaction of the runs, changes one thing and was sig
 | Pay from a paused payroll | P2 | ADA and accruedTest |
 | Deregister the payslip credential | R2 | ADA and accruedTest |
 | Pay in ADA from a payroll in accruedTest | P7 | accruedTest |
+| Approve for a team with the signature of one member | the script of the team | a team |
+| Approve for a team with a member and a stranger | the script of the team | a team |
+| Pay with the signatures of a team and without its approval | P3 | a team |
+| Recover with the signatures of a team and without its approval | the vesting contract | a team |
 
 ## The first version of the contracts
 
