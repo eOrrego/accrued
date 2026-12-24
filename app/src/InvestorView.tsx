@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   accruedAmount,
+  ADA,
   describeAsset,
   fixedAmount,
   formatAmount,
@@ -14,7 +15,7 @@ import {
 import { scheduleOf } from "./accrued";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import { Reading, Receipt } from "./Feedback";
-import { buyBlocked, buyCost, costText } from "./market";
+import { buyBlocked, buyCost, costText, minimumTopUp } from "./market";
 import { formatTime, useNow } from "./shared";
 import { Ruler, Slip } from "./Slip";
 
@@ -174,6 +175,12 @@ export const InvestorView = ({ wallet, provider, payrolls, walletAddress, onPays
                     <dd>{formatTime(listing.deadline)}</dd>
                   </dl>
                   {own && <p className="hint">Withdraw to return the payslip to this wallet.</p>}
+                  {!own && minimumTopUp(cost) > 0n && (
+                    <p className="hint">
+                      You pay {formatAmount(minimumTopUp(cost), ADA)} above the price, because Cardano asks for at least
+                      1.5 ADA in the payment of the market fee.
+                    </p>
+                  )}
                   {blocked && <p className="hint">{blocked}</p>}
                   {own ? (
                     <button onClick={() => void run(offer, "withdraw")} disabled={busy !== null}>

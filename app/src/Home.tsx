@@ -107,6 +107,7 @@ export const Home = ({ wallet, provider, payrolls, demo, walletKeyHash, onOpen, 
           <p className="hint">
             tUSDM is the test version of the USDM stablecoin.{" "}
             <a href={TUSDM_FAUCET_URL} target="_blank" rel="noreferrer">Get some for this wallet</a> before you pay.
+            Its faucet can take hours. To try accrued now, choose ADA.
           </p>
         )}
         <label className="field">

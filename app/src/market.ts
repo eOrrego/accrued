@@ -144,6 +144,13 @@ export const buyCost = (
   };
 };
 
+/**
+ * minimumTopUp returns the lovelace a buyer pays above the price because the
+ * treasury output has to hold a minimum, or 0n when the fee alone reaches it.
+ */
+export const minimumTopUp = ({ fee, sellerGets, total, treasuryLovelace }: BuyCost): bigint =>
+  treasuryLovelace > 0n ? treasuryLovelace : total - sellerGets - fee;
+
 /** costText writes what the buyer pays before the network fee, such as `9 tUSDM and 1.5 ADA`. */
 export const costText = ({ total, treasuryLovelace }: BuyCost, priceAsset: PayAsset): string =>
   formatAmount(total, priceAsset) + (treasuryLovelace > 0n ? ` and ${formatAmount(treasuryLovelace, ADA)}` : "");

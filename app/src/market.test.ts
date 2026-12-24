@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VestingDatum } from "@contracts-library/meshjs";
 import { ADA, type MarketListing, type PayAsset, TUSDM, unitOf } from "accrued-off-chain";
-import { buyBlocked, buyCost, costText, latestDeadline, LISTING_OPTIONS, readListing, sellBlocked } from "./market";
+import { buyBlocked, buyCost, costText, latestDeadline, LISTING_OPTIONS, minimumTopUp, readListing, sellBlocked } from "./market";
 
 const PROTOCOL = { feeBps: 100, buyerWindowMs: 60_000, treasury: "addr_test1treasury" };
 const NOW = 1_000_000_000;
@@ -195,5 +195,12 @@ describe("buyCost", () => {
     });
     expect(costText(cost, USD)).toBe("9 tUSDM and 1.5 ADA");
     expect(costText(buyCost(9_000_000n, ADA, PROTOCOL), ADA)).toBe("10.41 ADA");
+  });
+
+  it("minimumTopUp is what the buyer pays above the price for the treasury's minimum output", () => {
+    expect(minimumTopUp(buyCost(9_000_000n, ADA, PROTOCOL))).toBe(1_410_000n);
+    expect(minimumTopUp(buyCost(400_000_000n, ADA, PROTOCOL))).toBe(0n);
+    expect(minimumTopUp(buyCost(9_000_000n, USD, PROTOCOL))).toBe(1_500_000n);
+    expect(minimumTopUp(buyCost(9_000_000n, USD, { ...PROTOCOL, feeBps: 0 }))).toBe(0n);
   });
 });
