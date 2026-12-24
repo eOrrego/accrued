@@ -151,7 +151,9 @@ export const ApproveForTeam = ({ wallet, provider, walletKeyHash, onSent }: Appr
   const until = received?.built.validity?.until;
   return (
     <>
-      <h2>Approve for a team</h2>
+      <div className="section-head">
+        <h2>Approve for a team</h2>
+      </div>
       <p className="muted intro">
         When someone in your team starts a payment, they pass you a code. Paste it to see what it does before you sign.
       </p>

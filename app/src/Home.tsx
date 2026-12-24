@@ -267,7 +267,7 @@ export const Home = ({
         )}
         <p className="summary">
           Creating this payroll requires a <strong>non-refundable 2 ADA deposit</strong> plus the network fee.
-          {withTeam && " The first payroll of a team needs another 2 ADA to register the team."}
+          {withTeam && " The first payroll of a team needs another 2 ADA to register the team. "}
           You fund salaries when you pay a period.
         </p>
         {error && <p className="error" role="alert">{error}</p>}
@@ -283,13 +283,6 @@ export const Home = ({
           </button>
         </>
       )}
-
-      <ApproveForTeam
-        wallet={wallet}
-        provider={provider}
-        walletKeyHash={walletKeyHash}
-        onSent={onApproved}
-      />
 
       <div className="section-head">
         <h2>Payrolls in this browser</h2>
@@ -318,6 +311,12 @@ export const Home = ({
           );
         })}
       </div>
+      <ApproveForTeam
+        wallet={wallet}
+        provider={provider}
+        walletKeyHash={walletKeyHash}
+        onSent={onApproved}
+      />
     </section>
   );
 };

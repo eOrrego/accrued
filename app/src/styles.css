@@ -850,7 +850,7 @@ h3 {
   margin: 0 0 14px;
 }
 
-.card + .section-head {
+:is(.card, .cards) + .section-head {
   margin-top: 36px;
 }
 
