@@ -762,6 +762,41 @@ button.wallet-chip:hover:not(:disabled) {
   text-align: left;
 }
 
+.band > .slip {
+  margin-top: 26px;
+}
+
+.sale {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 20px 28px;
+  margin: 0;
+}
+
+.sale dt {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.sale dd {
+  margin: 4px 0 0;
+  text-align: left;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sale small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.sale-gain dd {
+  color: var(--green);
+}
+
 /* App */
 
 .tabs {

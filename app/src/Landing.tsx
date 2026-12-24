@@ -1,15 +1,33 @@
 import { useEffect, useState } from "react";
-import { describeAsset, fixedAmount, formatAmount, type PayrollProvider } from "accrued-off-chain";
+import {
+  ADA,
+  describeAsset,
+  fixedAmount,
+  formatAmount,
+  type PayrollProvider,
+  type SettingsDeployment,
+} from "accrued-off-chain";
 import { earnedAt, type Schedule } from "./accrued";
 import { NETWORK } from "./chain";
+import { minimumTopUp } from "./market";
 import { Meter } from "./Meter";
 import { PaymentFlow } from "./PaymentFlow";
 import { explorer, formatDay, REPOSITORY, TUSDM_FAUCET_URL, useNow } from "./shared";
-import { exampleSchedule, readShowcase, SHOWCASE_PAY_TX, showcaseAt } from "./showcase";
+import {
+  exampleSale,
+  exampleSchedule,
+  readSale,
+  readShowcase,
+  type Sale,
+  saleGain,
+  SHOWCASE_PAY_TX,
+  showcaseAt,
+} from "./showcase";
 import { Ruler, Slip } from "./Slip";
 
 type Props = {
   provider: PayrollProvider;
+  demo: SettingsDeployment;
   wallets: { key: string; name: string }[];
   connecting: boolean;
   error: string | null;
@@ -25,31 +43,35 @@ const perSecond = ({ total, startTime, endTime }: Schedule) =>
 
 /**
  * Landing is what the app shows before a wallet connects: what accrued does,
- * a payslip accruing, how it works and how to try it.
+ * a payslip accruing, one for sale, how it works and how to try it.
  *
  * The payslip is the one the payment `SHOWCASE_PAY_TX` locked, read from the
  * chain without a wallet. While that payment is not set, cannot be read in a
  * few seconds, or its period is over, the page shows an example payslip and
- * says so.
+ * says so. The payslip for sale is read in the same way from the market of
+ * `demo`.
  */
-export const Landing = ({ provider, wallets, connecting, error, onConnect }: Props) => {
+export const Landing = ({ provider, demo, wallets, connecting, error, onConnect }: Props) => {
   const now = useNow();
   const [example] = useState(() => exampleSchedule(Date.now()));
   const [paid, setPaid] = useState<Schedule | null | undefined>(SHOWCASE_PAY_TX === null ? null : undefined);
 
+  const [offered, setOffered] = useState<Sale | null | undefined>(undefined);
+
   useEffect(() => {
-    if (SHOWCASE_PAY_TX === null) return;
     let current = true;
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_TIMEOUT_MS));
-    void Promise.race([readShowcase(provider, SHOWCASE_PAY_TX), timeout])
-      .catch(() => null)
-      .then((schedule) => {
-        if (current) setPaid(schedule);
-      });
+    const soon = <T,>(read: Promise<T>): Promise<T | null> =>
+      Promise.race([read, new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_TIMEOUT_MS))]).catch(
+        () => null,
+      );
+    if (SHOWCASE_PAY_TX !== null) {
+      void soon(readShowcase(provider, SHOWCASE_PAY_TX)).then((schedule) => current && setPaid(schedule));
+    }
+    void soon(readSale(provider, demo)).then((sale) => current && setOffered(sale));
     return () => {
       current = false;
     };
-  }, [provider]);
+  }, [provider, demo]);
 
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
@@ -71,6 +93,8 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
   const schedule = showcase?.schedule ?? example;
   const { asset } = schedule;
   const rate = perSecond(schedule);
+  const sale = offered ?? exampleSale(example);
+  const topUp = minimumTopUp(sale.cost);
 
   return (
     <>
@@ -157,6 +181,61 @@ export const Landing = ({ provider, wallets, connecting, error, onConnect }: Pro
         </p>
         {showcase ? <Ruler schedule={schedule} now={now} /> : <div className="ruler skeleton" />}
       </Slip>
+
+      <section className="band" id="sell">
+        <h2>Or sell the rest today</h2>
+        <p className="lead">
+          The salary is locked before the sale, so nobody lends money and nobody checks a credit score. The buyer
+          pays now and claims the salary as it accrues.
+        </p>
+        <Slip
+          reading={offered === undefined}
+          title={sale.live ? "A payslip in the demo market" : "A salary of 1,000 tUSDM, sold on day 10"}
+          status={
+            offered === undefined
+              ? { text: `Reading ${NETWORK}`, tone: "idle" }
+              : sale.live
+                ? { text: `For sale on ${NETWORK}`, tone: "live" }
+                : { text: "Example", tone: "idle" }
+          }
+          stub={
+            <p className="muted">
+              The market keeps 1% of the price
+              {sale.cost.treasuryLovelace > 0n
+                ? `, and the ${formatAmount(topUp, ADA)} is the minimum that Cardano asks for in that payment.`
+                : topUp > 0n
+                  ? `, or ${formatAmount(topUp + sale.cost.fee, ADA)} on small sales, the minimum of a Cardano payment.`
+                  : "."}
+              {sale.live && " Connect a wallet to buy it in Market."}
+            </p>
+          }
+        >
+          <dl className="sale">
+            <div>
+              <dt>The employee gets today</dt>
+              <dd>{formatAmount(sale.cost.sellerGets, sale.schedule.asset)}</dd>
+            </div>
+            <div>
+              <dt>The buyer pays</dt>
+              <dd>
+                {formatAmount(sale.cost.total, sale.schedule.asset)}
+                {sale.cost.treasuryLovelace > 0n && <small>and {formatAmount(sale.cost.treasuryLovelace, ADA)}</small>}
+              </dd>
+            </div>
+            <div>
+              <dt>The buyer claims</dt>
+              <dd>
+                {formatAmount(sale.left, sale.schedule.asset)}
+                <small>by {formatDay(sale.schedule.endTime)}</small>
+              </dd>
+            </div>
+            <div className="sale-gain">
+              <dt>The buyer earns</dt>
+              <dd>{formatAmount(saleGain(sale), sale.schedule.asset)}</dd>
+            </div>
+          </dl>
+        </Slip>
+      </section>
 
       <section className="band" id="how">
         <h2>How it works</h2>

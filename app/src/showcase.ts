@@ -1,5 +1,16 @@
-import { type PayrollProvider, readVestingDatum, TUSDM } from "accrued-off-chain";
+import {
+  Market,
+  type MarketListing,
+  Payroll,
+  type PayrollProvider,
+  quantityIn,
+  readVestingDatum,
+  type SettingsDeployment,
+  TUSDM,
+} from "accrued-off-chain";
 import { type Schedule, scheduleOf } from "./accrued";
+import { NETWORK } from "./chain";
+import { buyBlocked, type BuyCost, buyCost } from "./market";
 
 /**
  * The payment whose payslip the landing page shows accruing, as the hash of
@@ -45,3 +56,46 @@ export const showcaseAt = (paid: Schedule | null, example: Schedule, now: number
   paid !== null && now < paid.endTime
     ? { live: true, schedule: paid }
     : { live: false, schedule: example };
+
+/** A payslip for sale: what it still collects and until when, and what its buy moves. */
+export type Sale = { live: boolean; schedule: Schedule; left: bigint; cost: BuyCost };
+
+/** exampleSale is a payslip of `exampleSchedule` with 667 tUSDM left, for sale at 640. */
+export const exampleSale = (schedule: Schedule): Sale => ({
+  live: false,
+  schedule,
+  left: 667_000_000n,
+  cost: buyCost(640_000_000n, schedule.asset),
+});
+
+/** saleGain returns what the buyer earns by claiming all that is left, in the asset of the salary. */
+export const saleGain = ({ left, cost }: Pick<Sale, "left" | "cost">): bigint => left - cost.total;
+
+/**
+ * saleAt chooses the listing the landing page shows at `now`: of the ones that
+ * can be bought and leave the buyer a gain, the one that leaves the most. It
+ * returns null when there is none.
+ */
+export const saleAt = (open: MarketListing[], now: number): Sale | null =>
+  open
+    .flatMap((listing) => {
+      const { instance } = listing;
+      const schedule = instance && scheduleOf(instance.datum);
+      if (instance === null || schedule === null || buyBlocked(listing, now) !== null) return [];
+      const { price, priceAsset } = listing.listing;
+      const left = quantityIn(instance.utxo.output.amount, priceAsset);
+      return [{ live: true, schedule, left, cost: buyCost(price, priceAsset) }];
+    })
+    .filter((sale) => saleGain(sale) > 0n)
+    .sort((a, b) => (saleGain(b) > saleGain(a) ? 1 : -1))[0] ?? null;
+
+/** readSale reads the listing that `saleAt` chooses in the market of `deployment`, without a wallet. */
+export const readSale = async (
+  provider: PayrollProvider,
+  deployment: SettingsDeployment,
+): Promise<Sale | null> => {
+  const wallet = { getChangeAddress: () => Promise.reject(new Error("no wallet is connected")) };
+  const { policy, employer } = new Payroll({ provider, wallet, network: NETWORK, deployment });
+  const market = new Market({ provider, wallet, network: NETWORK, payslipPolicy: policy, employer });
+  return saleAt(await market.listings(), Date.now());
+};

@@ -186,6 +186,7 @@ export const App = () => {
         </>
       ) : wallet === null || address === null ? (
         <Landing
+          demo={demo}
           provider={provider}
           wallets={wallets}
           connecting={connecting}
