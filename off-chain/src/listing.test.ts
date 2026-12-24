@@ -24,6 +24,7 @@ import {
   treasuryPaymentOf,
   withdrawListingParts,
 } from "./listing.js";
+import { ADA, type PayAsset, unitOf } from "./pay-asset.js";
 import { lockAddress, payslipName } from "./payslip.js";
 import type { ListingProtocol } from "./protocol.js";
 
@@ -39,7 +40,9 @@ const name = payslipName({ input: { txHash: "c0".repeat(32), outputIndex: 0 } },
 const unit = POLICY + name;
 
 const END = 1_700_000_120_000;
-const listingTerms = { seller, payslipName: name, price: 40_000_000n, deadline: END };
+const LOVELACE: PayAsset = { policyId: "", assetName: "" };
+const USD: PayAsset = { policyId: "50".repeat(28), assetName: "745553444d" };
+const listingTerms = { seller, payslipName: name, price: 40_000_000n, deadline: END, priceAsset: LOVELACE };
 
 const utxo = (
   address: string,
@@ -80,7 +83,7 @@ const instance: ListedInstance = { utxo: instanceUtxo(), datum: vestingDatum() }
 type Part = {
   kind: string;
   label?: string;
-  output?: { address: string; amount: { coin: string }; plutus_data?: { value: { hex: string } } };
+  output?: { address: string; amount: { coin: string; multiasset?: unknown }; plutus_data?: { value: { hex: string } } };
   witness?: { redeemer?: { data: unknown } };
   invalidHereafter?: string;
   until?: number;
@@ -101,16 +104,20 @@ describe("listing", () => {
   });
 
   it("treasuryPaymentOf raises a small fee to the ledger's minimum and skips a zero fee [M5]", () => {
-    expect(treasuryPaymentOf(9_000_000n, 100)).toBe(1_500_000n);
-    expect(treasuryPaymentOf(400_000_000n, 100)).toBe(4_000_000n);
-    expect(treasuryPaymentOf(40_000_000n, 0)).toBe(0n);
-    expect(treasuryPaymentOf(99n, 100)).toBe(0n);
+    expect(treasuryPaymentOf(9_000_000n, ADA, 100)).toEqual({ lovelace: 1_500_000n });
+    expect(treasuryPaymentOf(400_000_000n, ADA, 100)).toEqual({ lovelace: 4_000_000n });
+    expect(treasuryPaymentOf(40_000_000n, ADA, 0)).toBeNull();
+    expect(treasuryPaymentOf(99n, ADA, 100)).toBeNull();
+    expect(treasuryPaymentOf(40_000_000n, USD, 100)).toEqual({ lovelace: 1_500_000n, [unitOf(USD)]: 400_000n });
   });
 
   it("listingDatumToData matches the bytes of the on-chain datum", () => {
     // validators/listing.test.ak checks the same bytes for listing_datum().
     expect(serializeData(listingDatumToData(listingTerms))).toBe(
-      "d8799fd8799fd8799f581cd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0ffd8799fd8799fd8799f581c60606060606060606060606060606060606060606060606060606060ffffffff581c59597c349433a61ea3ee5605a863860564e6c7fa6b03e727b6b839e21a02625a001b0000018bcfe73cc0ff",
+      "d8799fd8799fd8799f581cd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0ffd8799fd8799fd8799f581c60606060606060606060606060606060606060606060606060606060ffffffff581c59597c349433a61ea3ee5605a863860564e6c7fa6b03e727b6b839e21a02625a001b0000018bcfe73cc04040ff",
+    );
+    expect(serializeData(listingDatumToData({ ...listingTerms, priceAsset: USD }))).toBe(
+      `d8799fd8799fd8799f581c${SELLER_KEY}ffd8799fd8799fd8799f581c${"60".repeat(28)}ffffffff581c${name}1a02625a001b0000018bcfe73cc0581c${"50".repeat(28)}45745553444dff`,
     );
     // And the same bytes for the tag of listing_ref().
     expect(TAG).toBe(
@@ -121,7 +128,7 @@ describe("listing", () => {
   it("readListingDatum reads back the seller's full address and the terms", () => {
     expect(readListingDatum(listingUtxo)).toEqual(listingTerms);
     const enterprise = serializeAddressObj(pubKeyAddress(SELLER_KEY), 0);
-    const plain = { ...listingTerms, seller: enterprise };
+    const plain = { ...listingTerms, seller: enterprise, priceAsset: USD };
     expect(readListingDatum(utxo(market, [], serializeData(listingDatumToData(plain))))).toEqual(plain);
   });
 
@@ -172,6 +179,46 @@ describe("listing", () => {
     );
     expect(found?.utxo).toEqual(richer);
     expect(await findInstance(builder, POLICY, open, async () => [forged, short])).toBeNull();
+  });
+
+  it("findInstance keeps an instance in the price's token and skips one in ADA [M4]", async () => {
+    const vesting = [{ ...USD, total: 50_000_000n }];
+    const holding = (quantity: bigint) =>
+      utxo(
+        lockAddress(builder, name),
+        [["lovelace", 90_000_000n], [unitOf(USD), quantity]],
+        serializeData(vestingDatumToData(vestingDatum({ vesting }))),
+      );
+    const priced = { ...open, listing: { ...listingTerms, priceAsset: USD } };
+    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, priced, async () => utxos);
+    expect((await find([instanceUtxo(), holding(39_999_999n), holding(40_000_000n)]))?.utxo).toEqual(
+      holding(40_000_000n),
+    );
+    expect(await find([instanceUtxo(), holding(39_999_999n)])).toBeNull();
+  });
+
+  it("buyParts pays a price in a token and returns the listing's lovelace [M1, M5]", () => {
+    const datum = vestingDatum({ vesting: [{ ...USD, total: 50_000_000n }] });
+    const held = utxo(
+      lockAddress(builder, name),
+      [["lovelace", 2_000_000n], [unitOf(USD), 50_000_000n]],
+      serializeData(vestingDatumToData(datum)),
+    );
+    const parts = flat(
+      buyParts({
+        script,
+        open: { ...open, listing: { ...listingTerms, priceAsset: USD } },
+        instance: { utxo: held, datum },
+        now: END - 60_000,
+        protocol: PROTOCOL,
+      }),
+    );
+    const paid = (label: string) =>
+      JSON.stringify(byLabel(parts, label)?.output?.amount, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+    expect(byLabel(parts, "seller")?.output?.amount.coin).toBe("2000000");
+    expect(paid("seller")).toContain("39600000");
+    expect(byLabel(parts, "fee")?.output?.amount.coin).toBe("1500000");
+    expect(paid("fee")).toContain("400000");
   });
 
   it("listParts locks the payslip at the market with the listing datum", () => {

@@ -28,6 +28,7 @@ import {
 } from "@contracts-library/meshjs";
 
 import { findSettingsUtxo, type PayrollProvider, type SettingsRef } from "./contract.js";
+import { ADA, type PayAsset } from "./pay-asset.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
 // validator that the on-chain code reads through contracts-library-aiken
@@ -73,14 +74,16 @@ export type SettingsDeployment = {
 
 /**
  * The parameters an employer sets for a payroll. While `paused` is true, no new
- * pay period can be paid. `maxPerPayslip` caps the lovelace locked for one
- * payslip, and `minClaimWindow` is the minimum number of milliseconds between a
- * period's end and its recovery time.
+ * pay period can be paid. `maxPerPayslip` caps the salary locked for one payslip,
+ * in base units of `payAsset`. `minClaimWindow` is the minimum number of
+ * milliseconds between the later of a period's end and its payment, and the
+ * period's recovery time. `payAsset` is the asset that salaries are paid in.
  */
 export type PayrollParams = {
   paused: boolean;
   maxPerPayslip: bigint;
   minClaimWindow: number;
+  payAsset: PayAsset;
 };
 
 /** The parameters a new payroll starts with. */
@@ -88,6 +91,7 @@ export const DEFAULT_PAYROLL_PARAMS: PayrollParams = {
   paused: false,
   maxPerPayslip: 1_000_000_000n,
   minClaimWindow: 120_000,
+  payAsset: { policyId: ADA.policyId, assetName: ADA.assetName },
 };
 
 /** The current value and any pending proposal. */
@@ -131,7 +135,7 @@ export function settingsRefFor(
 
 /**
  * `ProtocolSettings { params }` as Plutus data:
- * `Constr 0 [Constr 0 [Bool, Int, Int]]`, where `False` is `Constr 0 []` and
+ * `Constr 0 [Constr 0 [Bool, Int, Int, Bytes, Bytes]]`, where `False` is `Constr 0 []` and
  * `True` is `Constr 1 []`.
  */
 export function protocolSettingsData(params: PayrollParams): Data {
@@ -140,6 +144,8 @@ export function protocolSettingsData(params: PayrollParams): Data {
       params.paused ? mConStr1([]) : mConStr0([]),
       params.maxPerPayslip,
       params.minClaimWindow,
+      params.payAsset.policyId,
+      params.payAsset.assetName,
     ]),
   ]);
 }
@@ -148,6 +154,7 @@ type PlutusJson = {
   constructor?: number | bigint;
   fields?: PlutusJson[];
   int?: number | bigint;
+  bytes?: string;
 };
 
 /**
@@ -161,16 +168,23 @@ function constrIndex(value: PlutusJson | undefined): number | null {
 
 function decodeParams(value: PlutusJson | undefined): PayrollParams {
   const inner = value?.fields?.[0];
-  const [flag, max, window] = inner?.fields ?? [];
+  const [flag, max, window, policy, name] = inner?.fields ?? [];
   const paused = constrIndex(flag);
+  if (constrIndex(value) === 0 && constrIndex(inner) === 0 && inner?.fields?.length === 3) {
+    throw new Error(
+      "the payroll cannot be opened because its Settings names no pay asset, so it belongs to other contracts than the ones of this app",
+    );
+  }
   if (
     constrIndex(value) !== 0 ||
     value?.fields?.length !== 1 ||
     constrIndex(inner) !== 0 ||
-    inner?.fields?.length !== 3 ||
+    inner?.fields?.length !== 5 ||
     (paused !== 0 && paused !== 1) ||
     max?.int === undefined ||
-    window?.int === undefined
+    window?.int === undefined ||
+    typeof policy?.bytes !== "string" ||
+    typeof name?.bytes !== "string"
   ) {
     throw new Error("Settings value is not a ProtocolSettings record");
   }
@@ -178,6 +192,7 @@ function decodeParams(value: PlutusJson | undefined): PayrollParams {
     paused: paused === 1,
     maxPerPayslip: BigInt(max.int),
     minClaimWindow: Number(window.int),
+    payAsset: { policyId: policy.bytes, assetName: name.bytes },
   };
 }
 
@@ -217,6 +232,13 @@ function paymentKeyHash(address: string): string {
   return pubKeyHash;
 }
 
+/**
+ * The lovelace that a new Settings UTxO holds. A proposal keeps the value of
+ * the UTxO and adds the proposed parameters to its datum, so the launch covers
+ * the minimum of that larger output, with a pay asset whose name has 32 bytes.
+ */
+const SETTINGS_LOVELACE = 2_000_000n;
+
 export type SettingsInput = {
   /**
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
@@ -237,9 +259,8 @@ export type SettingsInput = {
  * Build the transaction that launches a new Settings instance owned by the
  * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
  * NFT and locks it with the payroll `params`, `DEFAULT_PAYROLL_PARAMS` unless
- * given. Returns the built, UNSIGNED
- * transaction (`await built.sign()` then `await built.submit()`) and the
- * deployment to persist once it is submitted.
+ * given. Returns the built, UNSIGNED transaction (`await built.sign()` then
+ * `await built.submit()`) and the deployment to persist once it is submitted.
  */
 export async function launchSettings(
   input: SettingsInput & {
@@ -271,6 +292,7 @@ export async function launchSettings(
     },
     applyAuth: { kind: "key", hash: authKeyHash },
     networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+    minUtxoLovelace: SETTINGS_LOVELACE,
   });
   const built = await builder.build([parts, input.extraParts?.(deployment) ?? []], {
     payer: input.wallet,

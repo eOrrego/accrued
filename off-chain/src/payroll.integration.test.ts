@@ -19,10 +19,12 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint } from "./contract.js";
+import { mintDevnetToken } from "./devnet-token.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { launchPayroll, Payroll } from "./payroll.js";
 import { buyParts, feeOf } from "./listing.js";
 import { Market } from "./market.js";
+import { ADA, isAda, lockFloor, type PayAsset, quantityIn, valueOf } from "./pay-asset.js";
 import { payslipPolicy } from "./payslip.js";
 import type { ListingProtocol } from "./protocol.js";
 import { chainTime, type PayrollParams } from "./settings.js";
@@ -31,7 +33,8 @@ import { readVestingDatum } from "./vesting-datum.js";
 // End-to-end run of a payroll against a local Yaci devnet: launch it, pay a
 // period to two employees, claim with and without the payslip, pause it, sell
 // a payslip to an investor through the market, recover what is left, and try
-// to deregister the payslip credential. It runs only when a devnet is up
+// to deregister the payslip credential. One run pays in ADA and another in a
+// token, at the same time. It runs only when a devnet is up
 // (INDEXER_URL) and the blueprint is bundled, like the template's integration
 // test.
 
@@ -65,11 +68,11 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 60):
   throw new Error("timed out waiting for the devnet to reach the expected state");
 }
 
-const PARAMS: PayrollParams = { paused: false, maxPerPayslip: 1_000_000_000n, minClaimWindow: 5_000 };
+const LIMITS = { paused: false, maxPerPayslip: 1_000_000_000n, minClaimWindow: 5_000 };
 const PERIOD_MS = 120_000;
 
 (canRun ? describe : describe.skip)("Payroll on a Yaci devnet", () => {
-  it("pays a period, claims with the payslip, pauses, sells a payslip and recovers", async () => {
+  it.concurrent.each(["ADA", "a token"])("pays a period in %s, claims with the payslip, pauses, sells a payslip and recovers", async (paidIn) => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
     const network = await resolveNetwork(
       {
@@ -92,12 +95,7 @@ const PERIOD_MS = 120_000;
         key: { type: "mnemonic", words },
       });
       await wallet.init();
-      const address = await wallet.getChangeAddress();
-      // Yaci's topup amount is in ADA. The small UTxO serves as collateral.
-      await retry(() => provider.addressTopup(address, "10"));
-      await retry(() => provider.addressTopup(address, "1000"));
-      await poll(() => provider.fetchAddressUTxOs(address), (u) => u.length >= 2);
-      return { wallet, address };
+      return { wallet, address: await wallet.getChangeAddress() };
     };
     const employer = await newWallet();
     const employee1 = await newWallet();
@@ -111,11 +109,36 @@ const PERIOD_MS = 120_000;
       await waitForTx(provider, built.txHash, address);
       return built.txHash;
     };
-    const lovelaceAt = async (address: string) =>
-      (await provider.fetchAddressUTxOs(address))
-        .flatMap((u) => u.output.amount)
-        .filter((a) => a.unit === "lovelace")
-        .reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+
+    // The faucet funds the employer, who funds the others: it answers 500 when
+    // several requests reach it at once. The small UTxO of each wallet serves
+    // as collateral. Yaci's topup amount is in ADA.
+    await retry(() => provider.addressTopup(employer.address, "10"));
+    await retry(() => provider.addressTopup(employer.address, "5000"));
+    await poll(() => provider.fetchAddressUTxOs(employer.address), (u) => u.length >= 2);
+    const funds = [employee1, employee2, investor, third].flatMap(({ address }) => [
+      output({ address, value: { lovelace: 10_000_000n } }),
+      output({ address, value: { lovelace: 1_000_000_000n } }),
+    ]);
+    await submit(await builder.build(funds, { payer: employer.wallet }), employer.address);
+
+    // The investor and the third party get tokens to buy and to forge with.
+    let asset: PayAsset = { policyId: ADA.policyId, assetName: ADA.assetName };
+    if (paidIn !== "ADA") {
+      // The longest name the ledger accepts, for the largest Settings datum.
+      const name = "74".repeat(32);
+      const minted = await mintDevnetToken(builder, employer.wallet, 1_000_000_000n, name);
+      await submit(minted.built, employer.address);
+      asset = minted.asset;
+      const gifts = [investor, third].map(({ address }) =>
+        output({ address, value: valueOf(asset, 100_000_000n) }),
+      );
+      await submit(await builder.build(gifts, { payer: employer.wallet }), employer.address);
+    }
+    const PARAMS: PayrollParams = { ...LIMITS, payAsset: asset };
+    const held = (u: UTxO) => quantityIn(u.output.amount, asset);
+    const heldAt = async (address: string) =>
+      (await provider.fetchAddressUTxOs(address)).reduce((sum, u) => sum + held(u), 0n);
 
     // 1. Launch the payroll: Settings plus the payslip stake registration [R1].
     const launch = await launchPayroll({
@@ -136,15 +159,15 @@ const PERIOD_MS = 120_000;
     const startTime = await chainTime(provider);
     const pay = await asEmployer.pay(
       [
-        { address: employee1.address, lovelace: 5_000_000n },
-        { address: employee2.address, lovelace: 10_000_000n },
+        { address: employee1.address, amount: 5_000_000n },
+        { address: employee2.address, amount: 10_000_000n },
       ],
       { startTime, periodMs: PERIOD_MS },
     );
     await submit(pay.built, employer.address);
     const [slip1, slip2] = pay.slips;
-    expect(await lovelaceAt(slip1.address)).toBe(5_000_000n);
-    expect(await lovelaceAt(slip2.address)).toBe(10_000_000n);
+    expect(await heldAt(slip1.address)).toBe(5_000_000n);
+    expect(await heldAt(slip2.address)).toBe(10_000_000n);
     const [found1] = await poll(
       () => payroll(employee1.wallet).payslips(),
       (found) => found.length === 1,
@@ -161,14 +184,14 @@ const PERIOD_MS = 120_000;
     await submit(
       await builder.build(
         [
-          output({ address: slip1.address, value: { lovelace: 2_000_000n }, datum: { type: "inline", data: serializeData(42) } }),
-          output({ address: slip1.address, value: { lovelace: 5_000_000n }, datum: { type: "inline", data: forged } }),
+          output({ address: slip1.address, value: valueOf(asset, 2_000_000n), datum: { type: "inline", data: serializeData(42) } }),
+          output({ address: slip1.address, value: valueOf(asset, 5_000_000n, { floor: lockFloor(asset) }), datum: { type: "inline", data: forged } }),
         ],
         { payer: third.wallet },
       ),
       third.address,
     );
-    expect(await lovelaceAt(slip1.address)).toBe(12_000_000n);
+    expect(await heldAt(slip1.address)).toBe(12_000_000n);
     const afterJunk = await payroll(employee1.wallet).payslips();
     expect(afterJunk.map((p) => p.instance.input)).toEqual([found1.instance.input]);
 
@@ -181,6 +204,7 @@ const PERIOD_MS = 120_000;
           datum: found1.datum,
           validFrom: await validFrom(),
           authorizer: { scriptCbor: asEmployer.payslip.code },
+          minUtxoLovelace: lockFloor(asset),
         }),
         { payer: investor.wallet },
       ),
@@ -196,7 +220,7 @@ const PERIOD_MS = 120_000;
       (u) => u.some((x) => x.input.txHash === claim1.txHash),
     );
     const remainder = rest1.find((u) => u.input.txHash === claim1.txHash)!;
-    const left = BigInt(remainder.output.amount.find((a) => a.unit === "lovelace")!.quantity);
+    const left = held(remainder);
     expect(left).toBeGreaterThan(0n);
     expect(left).toBeLessThan(5_000_000n);
     const employee1Units = (await provider.fetchAddressUTxOs(employee1.address)).flatMap((u) =>
@@ -212,7 +236,7 @@ const PERIOD_MS = 120_000;
     await submit(await asEmployer.settings.apply(), employer.address);
     expect((await asEmployer.settings.read()).params.paused).toBe(true);
     await expect(
-      asEmployer.pay([{ address: employee1.address, lovelace: 5_000_000n }], {
+      asEmployer.pay([{ address: employee1.address, amount: 5_000_000n }], {
         startTime: await chainTime(provider),
         periodMs: PERIOD_MS,
       }),
@@ -239,7 +263,7 @@ const PERIOD_MS = 120_000;
     const openListings = () => marketOf(investor.wallet).listings();
     const list = async () => {
       await submit(
-        await marketOf(employee2.wallet).list(slip2.unit, price, slip2.datum.endTime),
+        await marketOf(employee2.wallet).list(slip2.unit, price, asset, slip2.datum.endTime),
         employee2.address,
       );
       const [listed] = await poll(openListings, (found) => found.length === 1);
@@ -251,6 +275,7 @@ const PERIOD_MS = 120_000;
       payslipName: slip2.unit.slice(policy.length),
       price,
       deadline: slip2.datum.endTime,
+      priceAsset: asset,
     });
     await submit(await marketOf(employee2.wallet).withdraw(withdrawn), employee2.address);
     await poll(openListings, (found) => found.length === 0);
@@ -260,15 +285,33 @@ const PERIOD_MS = 120_000;
     const now = await chainTime(provider);
     const buy = (listed = instance!) =>
       buyParts({ script: listing, open, instance: listed, now, protocol: market });
-    const otherTag = { type: "inline" as const, data: mOutputReference(withdrawn.utxo.input.txHash, 0) };
-    const mistagged = buy().map((part) =>
-      part && !Array.isArray(part) && (part as { label?: string }).label === "seller"
-        ? output({ address: employee2.address, value: { lovelace: 10_000_000n }, datum: otherTag, label: "seller" })
-        : part,
-    );
-    await expect(builder.build(mistagged, { payer: investor.wallet })).rejects.toThrow(
-      /spend "listing": script evaluation failed: Spend\[\d+\] failed/,
-    );
+    const lovelaceOf = (u: UTxO) => quantityIn(u.output.amount, ADA);
+    const { txHash, outputIndex } = open.utxo.input;
+    const buyPaying = (value: Record<string, bigint>, tagged: [string, number]) =>
+      builder.build(
+        buy().map((part) =>
+          part && !Array.isArray(part) && (part as { label?: string }).label === "seller"
+            ? output({
+                address: employee2.address,
+                value,
+                datum: { type: "inline", data: mOutputReference(...tagged) },
+                label: "seller",
+              })
+            : part,
+        ),
+        { payer: investor.wallet },
+      );
+    const rejected = /spend "listing": script evaluation failed: Spend\[\d+\] failed/;
+    await expect(
+      buyPaying(valueOf(asset, 10_000_000n), [withdrawn.utxo.input.txHash, 0]),
+    ).rejects.toThrow(rejected);
+    // One lovelace of the listing kept from the seller [M1].
+    const proceeds = price - feeOf(price, market.feeBps);
+    const owed = (lovelace: bigint) => valueOf(asset, proceeds, { lovelace, floor: 0n });
+    await expect(
+      buyPaying(owed(lovelaceOf(open.utxo) - 1n), [txHash, outputIndex]),
+    ).rejects.toThrow(rejected);
+    await buyPaying(owed(lovelaceOf(open.utxo)), [txHash, outputIndex]);
     const forgedUtxo = (await provider.fetchAddressUTxOs(slip1.address)).find(
       (u) => readVestingDatum(u)?.beneficiary.kind === "key",
     )!;
@@ -276,27 +319,27 @@ const PERIOD_MS = 120_000;
       builder.build(buy({ utxo: forgedUtxo, datum: readVestingDatum(forgedUtxo)! }), {
         payer: investor.wallet,
       }),
-    ).rejects.toThrow(/spend "listing": script evaluation failed: Spend\[\d+\] failed/);
+    ).rejects.toThrow(rejected);
     const sale = await submit(await marketOf(investor.wallet).buy(open), investor.address);
     const tag = serializeData(mOutputReference(open.utxo.input.txHash, open.utxo.input.outputIndex));
     const taggedAt = async (address: string) =>
       (await provider.fetchAddressUTxOs(address)).filter(
         (u) => u.input.txHash === sale && u.output.plutusData === tag,
       );
-    const lovelaceOf = (u: UTxO) =>
-      BigInt(u.output.amount.find((a) => a.unit === "lovelace")!.quantity);
     const [paid] = await taggedAt(employee2.address);
-    expect(lovelaceOf(paid)).toBeGreaterThanOrEqual(price - feeOf(price, market.feeBps));
+    const returned = lovelaceOf(open.utxo);
+    expect(held(paid)).toBe(isAda(asset) ? proceeds + returned : proceeds);
+    expect(lovelaceOf(paid)).toBeGreaterThanOrEqual(returned);
     const [fee] = await taggedAt(third.address);
-    expect(lovelaceOf(fee)).toBeGreaterThanOrEqual(feeOf(price, market.feeBps));
+    expect(held(fee)).toBeGreaterThanOrEqual(feeOf(price, market.feeBps));
     expect(await openListings()).toEqual([]);
     await waitUntil(provider, slip2.datum.endTime + 1_000);
     const [bought] = await payroll(investor.wallet).payslips();
     expect(bought.unit).toBe(slip2.unit);
-    const before = await lovelaceAt(investor.address);
+    const before = await heldAt(investor.address);
     await submit(await payroll(investor.wallet).claim(bought), investor.address);
-    expect(await lovelaceAt(slip2.address)).toBe(0n);
-    expect(await lovelaceAt(investor.address)).toBeGreaterThan(before + 9_000_000n);
+    expect(await heldAt(slip2.address)).toBe(0n);
+    expect(await heldAt(investor.address)).toBeGreaterThan(before + 9_000_000n);
 
     // 8. After the recovery time, the employer recovers what is left of the
     // first instance.
@@ -304,7 +347,7 @@ const PERIOD_MS = 120_000;
     const recoverable = await asEmployer.recoverable(pay.built.txHash);
     expect(recoverable.map((r) => r.instance.output.address)).toEqual([slip1.address]);
     await submit(await asEmployer.recover(recoverable[0]), employer.address);
-    expect(await lovelaceAt(slip1.address)).toBe(7_000_000n);
+    expect(await heldAt(slip1.address)).toBe(7_000_000n);
 
     // 9. Deregistering the payslip credential fails in its certificate [R2].
     await expect(

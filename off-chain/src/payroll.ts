@@ -40,11 +40,26 @@ import { isPayableInstance, readVestingDatum } from "./vesting-datum.js";
 export const DEFAULT_START_DELAY_MS = 60_000;
 /** How long a period takes to accrue in full, unless given. */
 export const DEFAULT_PERIOD_MS = 120_000;
+/** How long a payment stays valid at most, in milliseconds. */
+const PAY_TTL_MS = 10 * 60_000;
+/** How long a payment stays valid at least, also when its period ends sooner. */
+const MIN_PAY_TTL_MS = 2 * 60_000;
+
+/**
+ * payUntil returns the last moment that a payment built at `now` is valid. It
+ * is the end of the period when that falls within the limits, so the claim
+ * window counts from the end of the period.
+ */
+export function payUntil(now: number, endTime: number): number {
+  return Math.min(now + PAY_TTL_MS, Math.max(endTime, now + MIN_PAY_TTL_MS));
+}
+
 /**
  * The most employees one payment of a period pays. On a devnet, one
- * transaction fits 28 before its scripts exceed the memory a transaction may
- * use, as limits.integration.test.ts measures. The limit leaves room for a
- * larger transaction context, such as a wallet that spends more inputs.
+ * transaction fits 28 in ADA before its scripts exceed the memory a
+ * transaction may use, and 26 in tUSDM before it exceeds the size, as
+ * limits.integration.test.ts measures. The limit leaves room for a larger
+ * transaction context, such as a wallet that spends more inputs.
  */
 export const MAX_EMPLOYEES_PER_PAYMENT = 24;
 
@@ -98,8 +113,9 @@ export class Payroll {
   ): Promise<{ built: BuiltTx; slips: ReturnType<typeof payParts>["slips"] }> {
     const { utxo: settingsUtxo, state } = await this.settings.fetch();
     const seed = await this.seed();
-    const startTime =
-      options.startTime ?? (await chainTime(this.input.provider)) + DEFAULT_START_DELAY_MS;
+    const now = await chainTime(this.input.provider);
+    const startTime = options.startTime ?? now + DEFAULT_START_DELAY_MS;
+    const periodMs = options.periodMs ?? DEFAULT_PERIOD_MS;
     const { parts, slips } = payParts({
       txBuilder: this.builder,
       payslip: this.payslip,
@@ -108,7 +124,8 @@ export class Payroll {
       employerKeyHash: this.input.deployment.authKeyHash,
       employees,
       startTime,
-      periodMs: options.periodMs ?? DEFAULT_PERIOD_MS,
+      periodMs,
+      until: payUntil(now, startTime + periodMs),
       params: state.params,
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });

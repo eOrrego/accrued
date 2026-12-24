@@ -9,6 +9,7 @@
 // bundle.
 export * from "./contract.js";
 export * from "./settings.js";
+export * from "./pay-asset.js";
 export * from "./parts.js";
 export * from "./payslip.js";
 export * from "./listing.js";

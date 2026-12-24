@@ -1,6 +1,8 @@
 import { deserializeAddress, deserializeDatum, resolveScriptHash, type UTxO } from "@meshsdk/core";
 import { type Credential, type VestingDatum, vestingScript } from "@contracts-library/meshjs";
 
+import { unitOf } from "./pay-asset.js";
+
 // Reading the vesting instances a period payment creates. Each instance is a
 // UTxO at the linear vesting script of @contracts-library/meshjs, staked to
 // its payslip's name, whose inline datum names the payslip policy as the
@@ -76,9 +78,11 @@ export function decodeVestingDatum(cbor: string): VestingDatum {
  * isPayableInstance reports whether `utxo`, holding `datum`, is a salary lock
  * that the payroll of `payslipPolicy` and `employerKeyHash` can create: rules
  * P4 to P7 of the `payslip` validator, without the limits that Settings sets
- * (the maximum per payslip and the minimum claim window). The value has to
- * hold only lovelace, but not the whole total, because a partial claim leaves
- * the rest of the salary at the same address.
+ * (the maximum per payslip, the minimum claim window and the pay asset). The
+ * pay asset is not checked because the employer can change it after a payment:
+ * whoever shows an instance names its asset with `describeAsset`. The value has
+ * to hold only lovelace and the asset of the datum, but not the whole total,
+ * because a partial claim leaves the rest of the salary at the same address.
  *
  * Reading payslips uses it to skip UTxOs that anyone can send to a lock
  * address with a datum of their own.
@@ -97,9 +101,11 @@ export function isPayableInstance(
   if (locker.kind !== "key" || locker.hash !== employerKeyHash) return false;
   if (!(startTime < endTime && endTime < recoveryTime)) return false;
   const [asset, ...rest] = vesting;
-  if (!asset || rest.length > 0 || asset.policyId !== "" || asset.assetName !== "") return false;
-  if (asset.total <= 0n) return false;
-  return utxo.output.amount.every((a) => a.unit === "lovelace" || BigInt(a.quantity) === 0n);
+  if (!asset || rest.length > 0 || asset.total <= 0n) return false;
+  const unit = unitOf(asset);
+  return utxo.output.amount.every(
+    (a) => a.unit === "lovelace" || a.unit === unit || BigInt(a.quantity) === 0n,
+  );
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 import type { VestingDatum } from "@contracts-library/meshjs";
 
 import { bundledBlueprint, findValidator } from "./contract.js";
+import { type PayAsset, quantityIn, sameAsset, valueOf } from "./pay-asset.js";
 import { lockAddress } from "./payslip.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
 import { decodeVestingDatum, vestingHash } from "./vesting-datum.js";
@@ -39,10 +40,12 @@ export type ListingDatum = {
   seller: string;
   /** The name of the listed payslip under the payslip policy. */
   payslipName: string;
-  /** The price in lovelace, fee included. */
+  /** The price in base units of `priceAsset`, fee included. */
   price: bigint;
   /** The last moment a buy is valid, in POSIX milliseconds. */
   deadline: number;
+  /** The asset of the price, which is the one the payslip collects. */
+  priceAsset: PayAsset;
 };
 
 /** A listing at the market address that holds its payslip. */
@@ -55,11 +58,6 @@ export type OpenListing = {
 
 /** A vesting instance a listed payslip collects, with its datum. */
 export type ListedInstance = { utxo: UTxO; datum: VestingDatum };
-
-/** The lowest lovelace the buy pays in an output, also when the amount is below it. */
-const MIN_OUTPUT_LOVELACE = 1_500_000n;
-
-const atLeastMin = (lovelace: bigint) => (lovelace > MIN_OUTPUT_LOVELACE ? lovelace : MIN_OUTPUT_LOVELACE);
 
 /** How long a buy stays valid at most, in milliseconds. */
 const BUY_TTL_MS = 10 * 60_000;
@@ -96,14 +94,18 @@ export function feeOf(price: bigint, feeBps: number = PROTOCOL.feeBps): bigint {
 }
 
 /**
- * treasuryPaymentOf returns the lovelace a buy at `price` sends to the
- * treasury. It is the fee raised to the lowest lovelace an output holds, so on
- * small prices the buyer pays more than the fee, and it is zero when the fee
- * is zero.
+ * treasuryPaymentOf returns the value a buy at `price` sends to the treasury,
+ * or null when the fee is zero. In ADA it is the fee raised to the lowest
+ * lovelace an output holds. In a token it is the fee plus the lovelace the
+ * output needs. In both cases the buyer adds what goes over the fee.
  */
-export function treasuryPaymentOf(price: bigint, feeBps: number = PROTOCOL.feeBps): bigint {
+export function treasuryPaymentOf(
+  price: bigint,
+  priceAsset: PayAsset,
+  feeBps: number = PROTOCOL.feeBps,
+): Record<string, bigint> | null {
   const fee = feeOf(price, feeBps);
-  return fee > 0n ? atLeastMin(fee) : 0n;
+  return fee > 0n ? valueOf(priceAsset, fee) : null;
 }
 
 /**
@@ -122,7 +124,14 @@ export function addressToData(address: string): Data {
 
 /** listingDatumToData returns the inline datum of a listing. */
 export function listingDatumToData(listing: ListingDatum): Data {
-  return mConStr0([addressToData(listing.seller), listing.payslipName, listing.price, listing.deadline]);
+  return mConStr0([
+    addressToData(listing.seller),
+    listing.payslipName,
+    listing.price,
+    listing.deadline,
+    listing.priceAsset.policyId,
+    listing.priceAsset.assetName,
+  ]);
 }
 
 type PlutusJson = {
@@ -150,15 +159,17 @@ export function readListingDatum(utxo: UTxO): ListingDatum | null {
   if (!cbor) return null;
   try {
     const json = deserializeDatum<PlutusJson>(cbor);
-    if (Number(json.constructor) !== 0 || json.fields?.length !== 4) return null;
-    const [seller, name, price, deadline] = json.fields;
+    if (Number(json.constructor) !== 0 || json.fields?.length !== 6) return null;
+    const [seller, name, price, deadline, policy, asset] = json.fields;
     if (typeof name.bytes !== "string" || price.int === undefined || deadline.int === undefined) return null;
+    if (typeof policy.bytes !== "string" || typeof asset.bytes !== "string") return null;
     const networkId = utxo.output.address.startsWith("addr_test") ? 0 : 1;
     return {
       seller: serializeAddressObj(withNumberConstructors(seller) as PubKeyAddress, networkId),
       payslipName: name.bytes,
       price: BigInt(price.int),
       deadline: Number(deadline.int),
+      priceAsset: { policyId: policy.bytes, assetName: asset.bytes },
     };
   } catch {
     return null;
@@ -196,32 +207,32 @@ export async function listings(
 
 /**
  * isCollectableInstance reports whether `utxo`, holding `datum`, is an
- * instance that the payslip `payslipName` collects with at least `price`
- * lovelace: rule M4 of `listing`, without the timing, which depends on the
- * buy.
+ * instance that the payslip of `listing` collects with at least its price, in
+ * the asset of the price: rule M4 of `listing`, without the timing, which
+ * depends on the buy.
  */
 export function isCollectableInstance(
   utxo: UTxO,
   datum: VestingDatum,
   payslipPolicy: string,
-  payslipName: string,
-  price: bigint,
+  listing: Pick<ListingDatum, "payslipName" | "price" | "priceAsset">,
 ): boolean {
+  const { payslipName, price, priceAsset } = listing;
   const { scriptHash, stakeScriptCredentialHash } = deserializeAddress(utxo.output.address);
   if (scriptHash !== vestingHash() || stakeScriptCredentialHash !== payslipName) return false;
   const { beneficiary, vesting, startTime, endTime } = datum;
   if (beneficiary.kind !== "script" || beneficiary.hash !== payslipPolicy) return false;
   const [asset, ...rest] = vesting;
-  if (!asset || rest.length > 0 || asset.policyId !== "" || asset.assetName !== "") return false;
+  if (!asset || rest.length > 0 || !sameAsset(asset, priceAsset)) return false;
   if (asset.total <= 0n || startTime >= endTime) return false;
-  return quantityOf(utxo, "lovelace") >= price;
+  return quantityIn(utxo.output.amount, priceAsset) >= price;
 }
 
 /**
  * findInstance returns the instance the listed payslip collects, read at its
  * lock address with `fetchAddressUTxOs`, or null when no UTxO there passes
- * `isCollectableInstance`. With several, it returns the one with the most
- * lovelace.
+ * `isCollectableInstance`. With several, it returns the one that holds the
+ * most of the price's asset.
  */
 export async function findInstance(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
@@ -229,7 +240,8 @@ export async function findInstance(
   open: OpenListing,
   fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
 ): Promise<ListedInstance | null> {
-  const { payslipName, price } = open.listing;
+  const { payslipName, priceAsset } = open.listing;
+  const held = (utxo: UTxO) => quantityIn(utxo.output.amount, priceAsset);
   let best: ListedInstance | null = null;
   for (const utxo of await fetchAddressUTxOs(lockAddress(txBuilder, payslipName))) {
     if (!utxo.output.plutusData) continue;
@@ -239,8 +251,8 @@ export async function findInstance(
     } catch {
       continue;
     }
-    if (!isCollectableInstance(utxo, datum, payslipPolicy, payslipName, price)) continue;
-    if (!best || quantityOf(utxo, "lovelace") > quantityOf(best.utxo, "lovelace")) {
+    if (!isCollectableInstance(utxo, datum, payslipPolicy, open.listing)) continue;
+    if (!best || held(utxo) > held(best.utxo)) {
       best = { utxo, datum };
     }
   }
@@ -260,9 +272,10 @@ export function listParts(input: {
   payslipPolicy: string;
   seller: string;
   price: bigint;
+  priceAsset: PayAsset;
   deadline: number;
 }): PartEntry[] {
-  const { txBuilder, script, unit, payslipPolicy, seller, price, deadline } = input;
+  const { txBuilder, script, unit, payslipPolicy, seller, price, priceAsset, deadline } = input;
   if (price <= 0n) {
     throw new Error("the payslip cannot be listed because the price is not positive");
   }
@@ -271,7 +284,7 @@ export function listParts(input: {
     output({
       address: listingAddress(txBuilder, script),
       value: { [unit]: 1n },
-      datum: { type: "inline", data: listingDatumToData({ seller, payslipName, price, deadline }) },
+      datum: { type: "inline", data: listingDatumToData({ seller, payslipName, price, deadline, priceAsset }) },
       label: "listing",
     }),
   ];
@@ -295,8 +308,9 @@ export function buyUntil(
  * buyParts returns the parts of a buy of `open`: the spend of the listing,
  * the instance as a reference input, the payment to the seller and the fee to
  * the treasury, both tagged with the listing's output reference, and the
- * validity up to `buyUntil`. The seller also gets back the lovelace the
- * listing held, and each payment holds at least the minimum the buy pays.
+ * validity up to `buyUntil`. The seller gets the price minus the fee and the
+ * lovelace the listing held, and each payment holds at least the lovelace its
+ * output needs.
  * The payslip goes to the buyer with the change.
  *
  * It throws when the instance holds less than the price, when its recovery
@@ -312,7 +326,7 @@ export function buyParts(input: {
 }): PartEntry[] {
   const { script, open, instance, now, protocol = PROTOCOL } = input;
   const { utxo, listing } = open;
-  if (quantityOf(instance.utxo, "lovelace") < listing.price) {
+  if (quantityIn(instance.utxo.output.amount, listing.priceAsset) < listing.price) {
     throw new Error("the payslip cannot be bought because its instance holds less than the price");
   }
   if (instance.datum.recoveryTime < instance.datum.endTime + protocol.buyerWindowMs) {
@@ -325,21 +339,23 @@ export function buyParts(input: {
     throw new Error("the payslip cannot be bought because the listing's deadline has passed");
   }
   const fee = feeOf(listing.price, protocol.feeBps);
-  const toTreasury = treasuryPaymentOf(listing.price, protocol.feeBps);
+  const toTreasury = treasuryPaymentOf(listing.price, listing.priceAsset, protocol.feeBps);
   const tag = mOutputReference(utxo.input.txHash, utxo.input.outputIndex);
   return [
     spend.plutus({ utxo, script, redeemer: { data: mConStr0([]) }, label: "listing" }),
     referenceInput({ utxo: instance.utxo, label: "instance" }),
     output({
       address: listing.seller,
-      value: { lovelace: atLeastMin(listing.price - fee + quantityOf(utxo, "lovelace")) },
+      value: valueOf(listing.priceAsset, listing.price - fee, {
+        lovelace: quantityOf(utxo, "lovelace"),
+      }),
       datum: { type: "inline", data: tag },
       label: "seller",
     }),
-    toTreasury > 0n &&
+    toTreasury !== null &&
       output({
         address: protocol.treasury,
-        value: { lovelace: toTreasury },
+        value: toTreasury,
         datum: { type: "inline", data: tag },
         label: "fee",
       }),

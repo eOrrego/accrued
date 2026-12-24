@@ -18,8 +18,8 @@ export type ListingProtocol = {
 /** The fee of the market on preprod: 1%. */
 export const FEE_BPS = 100;
 
-/** The buyer window of the market on preprod: one minute. */
-export const BUYER_WINDOW_MS = 60_000;
+/** The buyer window of the market on preprod: seven days. */
+export const BUYER_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 /** The address that receives the fee of the market on preprod. */
 export const TREASURY_ADDRESS =

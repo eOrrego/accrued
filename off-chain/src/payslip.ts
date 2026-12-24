@@ -14,6 +14,7 @@ import {
   spend,
   type TxBuilder,
   type UTxO,
+  validity,
 } from "@meshsdk/core";
 import {
   assertLockValue,
@@ -26,6 +27,7 @@ import {
 
 import { bundledBlueprint, findValidator, type SettingsRef } from "./contract.js";
 import { mergeParts } from "./parts.js";
+import { formatAmount, lockFloor, valueOf } from "./pay-asset.js";
 import type { PayrollParams } from "./settings.js";
 import { isPayableInstance, readVestingDatum, vestingHash } from "./vesting-datum.js";
 
@@ -39,8 +41,8 @@ import { isPayableInstance, readVestingDatum, vestingHash } from "./vesting-datu
 // lock output is output `2i + 1` of the transaction. The payslip's name is
 // derived from the seed UTxO and the lock's index, so it is unique.
 
-/** An employee paid in a period, and the salary for the period in lovelace. */
-export type Employee = { address: string; lovelace: bigint };
+/** An employee paid in a period, and the salary in base units of the pay asset. */
+export type Employee = { address: string; amount: bigint };
 
 /** A payslip a wallet holds, with the vesting instance it can claim. */
 export type Payslip = {
@@ -52,9 +54,6 @@ export type Payslip = {
   instance: UTxO;
   datum: VestingDatum;
 };
-
-/** The lowest lovelace a lock output holds, also when the salary is below it. */
-const MIN_LOCK_LOVELACE = 1_500_000n;
 
 /**
  * payslipScript applies the payroll's parameters to the `payslip` validator
@@ -125,13 +124,17 @@ export type PayInput = {
   startTime: number;
   /** How long the salaries take to accrue in full, in milliseconds. */
   periodMs: number;
+  /** The last moment the payment is valid, in POSIX milliseconds. */
+  until: number;
   params: PayrollParams;
 };
 
 /**
  * payParts returns the parts of a period payment and, for each employee, the
  * payslip unit, the lock address and the vesting datum of the lock. The
- * employer's wallet pays the salaries and signs.
+ * salaries are in the payroll's pay asset, and the employer's wallet pays them
+ * and signs. The claim window counts from the later of the period's end and
+ * `until`.
  *
  * It throws for an empty employee list and for a salary outside the payroll's
  * limits, which the `payslip` validator rejects.
@@ -140,27 +143,29 @@ export function payParts(input: PayInput): {
   parts: PartEntry[];
   slips: { unit: string; address: string; datum: VestingDatum }[];
 } {
-  const { txBuilder, payslip, seed, employerKeyHash, employees, startTime, periodMs, params } = input;
+  const { txBuilder, payslip, seed, employerKeyHash, employees, startTime, periodMs, until, params } =
+    input;
+  const { payAsset } = params;
   if (employees.length === 0) {
     throw new Error("the period cannot be paid because the employee list is empty");
   }
   employees.forEach((employee, i) => {
-    if (employee.lovelace <= 0n || employee.lovelace > params.maxPerPayslip) {
+    if (employee.amount <= 0n || employee.amount > params.maxPerPayslip) {
       throw new Error(
-        `the period cannot be paid because the salary of employee ${i + 1} is not between 1 lovelace and max_per_payslip`,
+        `the period cannot be paid because the salary of employee ${i + 1} is not above zero and up to ${formatAmount(params.maxPerPayslip, payAsset)}`,
       );
     }
   });
   const policy = payslipPolicy(payslip);
   const endTime = startTime + periodMs;
-  const recoveryTime = endTime + params.minClaimWindow;
+  const recoveryTime = Math.max(endTime, until) + params.minClaimWindow;
 
   const slips = employees.map((employee, i) => {
     const name = payslipName(seed, 2 * i + 1);
     const datum: VestingDatum = {
       beneficiary: { kind: "script", hash: policy },
       locker: { kind: "key", hash: employerKeyHash },
-      vesting: [{ policyId: "", assetName: "", total: employee.lovelace }],
+      vesting: [{ ...payAsset, total: employee.amount }],
       startTime,
       endTime,
       recoveryTime,
@@ -183,11 +188,13 @@ export function payParts(input: PayInput): {
       label: "payslips",
     }),
     slips.map((slip, i) => {
-      const lovelace = slip.datum.vesting[0].total;
-      const locked = lovelace > MIN_LOCK_LOVELACE ? lovelace : MIN_LOCK_LOVELACE;
-      assertLockValue(slip.datum, [{ unit: "lovelace", quantity: locked.toString() }], {
-        minLovelace: MIN_LOCK_LOVELACE,
-      });
+      const floor = lockFloor(payAsset);
+      const value = valueOf(payAsset, slip.datum.vesting[0].total, { floor });
+      assertLockValue(
+        slip.datum,
+        Object.entries(value).map(([unit, quantity]) => ({ unit, quantity: quantity.toString() })),
+        { minLovelace: floor },
+      );
       return [
         output({
           address: employees[i].address,
@@ -196,12 +203,13 @@ export function payParts(input: PayInput): {
         }),
         output({
           address: slip.address,
-          value: { lovelace: locked },
+          value,
           datum: { type: "inline", data: vestingDatumToData(slip.datum) },
           label: `lock ${i + 1}`,
         }),
       ];
     }),
+    validity({ until }),
   ];
   return {
     parts,
@@ -213,7 +221,9 @@ export function payParts(input: PayInput): {
  * claimWithPayslipParts returns the parts of a claim on `instance`: the
  * vesting claim of what has accrued by `validFrom`, authorized by a zero
  * withdrawal of `payslip`, and the spend of `holding`, the UTxO with the
- * payslip. The payslip returns to the payer with the change.
+ * payslip. The payslip returns to the payer with the change. While some salary
+ * is still to accrue in a token, the instance keeps the lovelace that its
+ * output needs, and the last claim takes it.
  */
 export function claimWithPayslipParts(input: {
   payslip: PlutusScript;
@@ -229,6 +239,7 @@ export function claimWithPayslipParts(input: {
       datum,
       validFrom,
       authorizer: { scriptCbor: payslip.code },
+      minUtxoLovelace: lockFloor(datum.vesting[0]),
     }),
     [spend.pubKey({ utxo: holding, label: "payslip" })],
   );

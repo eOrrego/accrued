@@ -1,3 +1,6 @@
+import type { UTxO } from "@meshsdk/core";
+import type { VestingDatum } from "@contracts-library/meshjs";
+
 import { bundledBlueprint, findValidator, hasBundledBlueprint } from "./contract.js";
 import {
   createPayrollFromEnv,
@@ -12,6 +15,7 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import { ADA, formatAmount, PREPROD_ASSETS, quantityIn } from "./pay-asset.js";
 import { launchPayroll } from "./payroll.js";
 import type { Employee } from "./payslip.js";
 import { chainTime, DEFAULT_PAYROLL_PARAMS, type PayrollParams } from "./settings.js";
@@ -23,22 +27,25 @@ import { chainTime, DEFAULT_PAYROLL_PARAMS, type PayrollParams } from "./setting
 // "pre" hooks call scripts/bundle-blueprint.mjs).
 //
 //   npm start                                   # status: blueprint + env + payroll
-//   npx tsx src/cli.ts settings-init [delayMs]  # launch the payroll (employer)
+//   npx tsx src/cli.ts settings-init [delayMs] [ticker]  # launch the payroll (employer)
 //   npx tsx src/cli.ts pause | unpause          # propose + apply the pause flag
-//   npx tsx src/cli.ts pay <addr>:<lovelace>,... [periodMs]
+//   npx tsx src/cli.ts pay <addr>:<amount>,... [periodMs]  # base units of the pay asset
 //   npx tsx src/cli.ts list                     # the payslips this wallet holds
 //   npx tsx src/cli.ts claim [unit]             # claim what they have accrued
 //   npx tsx src/cli.ts recover <payTxHash>      # recover what was not claimed
 
 /** The payroll parameters as one line of CLI output. */
 const describeParams = (params: PayrollParams): string =>
-  `paused = ${params.paused}, max per payslip = ${params.maxPerPayslip} lovelace, ` +
+  `paused = ${params.paused}, max per payslip = ${formatAmount(params.maxPerPayslip, params.payAsset)}, ` +
   `min claim window = ${params.minClaimWindow} ms`;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const lovelaceOf = (amount: { unit: string; quantity: string }[]) =>
-  BigInt(amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+/** What an instance still holds of the asset it pays, with its ticker. */
+const heldIn = (instance: UTxO, datum: VestingDatum) => {
+  const [asset] = datum.vesting;
+  return formatAmount(quantityIn(instance.output.amount, asset), asset);
+};
 
 async function printStatus(): Promise<void> {
   if (bundledBlueprint === null) {
@@ -101,7 +108,14 @@ async function connect() {
   return { ...connected, address: await connected.wallet.getChangeAddress() };
 }
 
-async function settingsInit(applyDelay: number): Promise<void> {
+async function settingsInit(applyDelay: number, ticker: string): Promise<void> {
+  const asset = PREPROD_ASSETS.find((a) => a.ticker === ticker);
+  if (asset === undefined) {
+    const known = PREPROD_ASSETS.map((a) => a.ticker).join(", ");
+    throw new Error(`the payroll cannot pay in "${ticker}" because it is not one of ${known}`);
+  }
+  const payAsset = { policyId: asset.policyId, assetName: asset.assetName };
+  const params = { ...DEFAULT_PAYROLL_PARAMS, payAsset };
   const env = requireEnv();
   const { wallet, provider } = await createWalletFromEnv(env);
   // On a local devnet, top the wallet up from the faucet so a fresh wallet has
@@ -115,12 +129,13 @@ async function settingsInit(applyDelay: number): Promise<void> {
     wallet,
     network: await resolveNetwork(env, provider),
     applyDelay,
+    params,
   });
   await built.sign();
   await built.submit();
   await waitForTx(provider, built.txHash, address);
   saveDeployment(deployment);
-  console.log(`Payroll launched with ${describeParams(DEFAULT_PAYROLL_PARAMS)}.`);
+  console.log(`Payroll launched with ${describeParams(params)}.`);
   console.log(`  tx: ${built.txHash}`);
   console.log(`  saved to ${DEPLOYMENT_FILE}; this wallet is the employer.`);
 }
@@ -157,7 +172,7 @@ async function setPaused(paused: boolean): Promise<void> {
   console.log(`  tx: ${apply.txHash}`);
 }
 
-/** parseEmployees reads `<address>:<lovelace>,...` into employees. */
+/** parseEmployees reads `<address>:<amount>,...` into employees. */
 export function parseEmployees(list: string): Employee[] {
   return list
     .split(",")
@@ -165,11 +180,11 @@ export function parseEmployees(list: string): Employee[] {
     .filter((entry) => entry !== "")
     .map((entry) => {
       const at = entry.lastIndexOf(":");
-      const lovelace = at > 0 ? entry.slice(at + 1) : "";
-      if (!/^[0-9]+$/.test(lovelace)) {
-        throw new Error(`the employee "${entry}" must be written as <address>:<lovelace>`);
+      const amount = at > 0 ? entry.slice(at + 1) : "";
+      if (!/^[0-9]+$/.test(amount)) {
+        throw new Error(`the employee "${entry}" must be written as <address>:<amount>`);
       }
-      return { address: entry.slice(0, at), lovelace: BigInt(lovelace) };
+      return { address: entry.slice(0, at), amount: BigInt(amount) };
     });
 }
 
@@ -201,9 +216,9 @@ async function list(): Promise<void> {
     return;
   }
   for (const { unit, instance, datum } of found) {
-    const total = datum.vesting.reduce((sum, v) => sum + v.total, 0n);
+    const [asset] = datum.vesting;
     console.log(`payslip ${unit}`);
-    console.log(`  locked ${lovelaceOf(instance.output.amount)} of ${total} lovelace`);
+    console.log(`  locked ${heldIn(instance, datum)} of ${formatAmount(asset.total, asset)}`);
     console.log(`  accrues from ${iso(datum.startTime)} to ${iso(datum.endTime)}`);
   }
 }
@@ -247,7 +262,7 @@ async function recover(payTxHash: string): Promise<void> {
     await built.sign();
     await built.submit();
     await waitForTx(provider, built.txHash, address);
-    console.log(`Recovered ${lovelaceOf(item.instance.output.amount)} lovelace.`);
+    console.log(`Recovered ${heldIn(item.instance, item.datum)}.`);
     console.log(`  tx: ${built.txHash}`);
   }
 }
@@ -262,9 +277,9 @@ async function main(): Promise<void> {
     case "settings-init": {
       const delay = Number(args[0] ?? "0");
       if (!Number.isSafeInteger(delay) || delay < 0) {
-        throw new Error("usage: settings-init [applyDelayMs]");
+        throw new Error("usage: settings-init [applyDelayMs] [ticker]");
       }
-      await settingsInit(delay);
+      await settingsInit(delay, args[1] ?? ADA.ticker);
       break;
     }
     case "pause":
@@ -276,7 +291,7 @@ async function main(): Promise<void> {
     case "pay": {
       const periodMs = args[1] === undefined ? undefined : Number(args[1]);
       if (args[0] === undefined || (periodMs !== undefined && !(periodMs > 0))) {
-        throw new Error("usage: pay <address>:<lovelace>,... [periodMs]");
+        throw new Error("usage: pay <address>:<amount>,... [periodMs]");
       }
       await pay(args[0], periodMs);
       break;

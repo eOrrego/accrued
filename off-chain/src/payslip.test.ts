@@ -9,6 +9,7 @@ import {
 import { type VestingDatum, vestingDatumToData } from "@contracts-library/meshjs";
 
 import type { SettingsRef } from "./contract.js";
+import { TUSDM, unitOf } from "./pay-asset.js";
 import {
   claimWithPayslipParts,
   lockAddress,
@@ -18,7 +19,7 @@ import {
   payslips,
   payslipScript,
 } from "./payslip.js";
-import { DEFAULT_PAYROLL_PARAMS } from "./settings.js";
+import { DEFAULT_PAYROLL_PARAMS, type PayrollParams } from "./settings.js";
 
 const EMPLOYER = "e0".repeat(28);
 const SETTINGS: SettingsRef = {
@@ -47,10 +48,15 @@ const settingsUtxo: UTxO = {
   },
 };
 const employees = [
-  { address: keyAddress("d0".repeat(28)), lovelace: 5_000_000n },
-  { address: keyAddress("d1".repeat(28)), lovelace: 10_000_000n },
+  { address: keyAddress("d0".repeat(28)), amount: 5_000_000n },
+  { address: keyAddress("d1".repeat(28)), amount: 10_000_000n },
 ];
-const pay = (list = employees) =>
+const END = 1_700_000_180_000;
+const USD: PayrollParams = {
+  ...DEFAULT_PAYROLL_PARAMS,
+  payAsset: { policyId: TUSDM.policyId, assetName: TUSDM.assetName },
+};
+const pay = (list = employees, params = DEFAULT_PAYROLL_PARAMS, until = END) =>
   payParts({
     txBuilder: builder,
     payslip,
@@ -60,7 +66,8 @@ const pay = (list = employees) =>
     employees: list,
     startTime: 1_700_000_060_000,
     periodMs: 120_000,
-    params: DEFAULT_PAYROLL_PARAMS,
+    until,
+    params,
   });
 
 // Each part is a plain object tagged by `kind`.
@@ -79,10 +86,56 @@ describe("payslip", () => {
   });
 
   it("payParts rejects a salary above the payroll's maximum [P7]", () => {
-    const rich = [{ address: employees[0].address, lovelace: 1_000_000_001n }];
+    const rich = [{ address: employees[0].address, amount: 1_000_000_001n }];
     expect(() => pay(rich)).toThrow(
-      "the period cannot be paid because the salary of employee 1 is not between 1 lovelace and max_per_payslip",
+      "the period cannot be paid because the salary of employee 1 is not above zero and up to 1000 ADA",
     );
+  });
+
+  it("payParts counts the claim window from the later of the end and the validity [P6]", () => {
+    const recoveryAt = (until: number) => pay(employees, DEFAULT_PAYROLL_PARAMS, until).slips[0].datum.recoveryTime;
+    expect(recoveryAt(END - 60_000)).toBe(END + 120_000);
+    expect(recoveryAt(END)).toBe(END + 120_000);
+    expect(recoveryAt(END + 60_000)).toBe(END + 180_000);
+    const { parts } = pay(employees, DEFAULT_PAYROLL_PARAMS, END + 60_000);
+    expect(flat(parts).find((p) => p.kind === "validity")?.until).toBe(END + 60_000);
+  });
+
+  it("payParts locks a salary in the payroll's token with the lovelace its output needs [P7]", () => {
+    const { parts, slips } = pay(employees, USD);
+    expect(slips.map((s) => s.datum.vesting)).toEqual([
+      [{ ...USD.payAsset, total: 5_000_000n }],
+      [{ ...USD.payAsset, total: 10_000_000n }],
+    ]);
+    const lock = flat(parts).find((p) => p.label === "lock 1") as unknown as {
+      output: { amount: { coin: string } };
+    };
+    expect(lock.output.amount.coin).toBe("2000000");
+    expect(JSON.stringify(lock.output, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toContain(
+      TUSDM.assetName,
+    );
+    expect(() => pay([{ ...employees[0], amount: 1_000_000_001n }], USD)).toThrow("up to 1000 tUSDM");
+  });
+
+  it("payslips finds a salary in the payroll's token", async () => {
+    const [slip] = pay(employees, USD).slips;
+    const instance: UTxO = {
+      input: { txHash: "f1".repeat(32), outputIndex: 0 },
+      output: {
+        address: slip.address,
+        amount: [
+          { unit: "lovelace", quantity: "2000000" },
+          { unit: unitOf(TUSDM), quantity: "5000000" },
+        ],
+        plutusData: serializeData(vestingDatumToData(slip.datum)),
+      },
+    };
+    const holding: UTxO = {
+      input: { txHash: "f2".repeat(32), outputIndex: 0 },
+      output: { address: employees[0].address, amount: [{ unit: slip.unit, quantity: "1" }] },
+    };
+    const found = await payslips(builder, payslip, EMPLOYER, [holding], async () => [instance]);
+    expect(found.map((p) => p.instance)).toEqual([instance]);
   });
 
   it("payParts mints one payslip per employee and puts each payslip before its lock [P4, P8, P9]", () => {

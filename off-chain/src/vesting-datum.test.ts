@@ -13,6 +13,7 @@ import {
   vestingDatumToData,
 } from "@contracts-library/meshjs";
 
+import { TUSDM, unitOf } from "./pay-asset.js";
 import { lockAddress } from "./payslip.js";
 import { protocolSettingsData, DEFAULT_PAYROLL_PARAMS } from "./settings.js";
 import { decodeVestingDatum, isPayableInstance, vestingHash } from "./vesting-datum.js";
@@ -79,12 +80,13 @@ describe("vesting datum", () => {
     expect(isPayableInstance(instance(genuine), genuine, POLICY, EMPLOYER)).toBe(true);
   });
 
-  it("isPayableInstance rejects a foreign beneficiary, a foreign locker, a token bundle and an empty schedule", () => {
+  it("isPayableInstance rejects a foreign beneficiary, a foreign locker, a bundle, a token besides the salary and an empty schedule", () => {
     const cases: VestingDatum[] = [
       { ...genuine, beneficiary: { kind: "script", hash: "b1".repeat(28) } },
       { ...genuine, beneficiary: { kind: "key", hash: POLICY } },
       { ...genuine, locker: { kind: "key", hash: "e1".repeat(28) } },
-      { ...genuine, vesting: [{ policyId: POLICY, assetName: NAME, total: 1n }] },
+      { ...genuine, vesting: [...genuine.vesting, { policyId: POLICY, assetName: NAME, total: 1n }] },
+      { ...genuine, vesting: [{ policyId: "", assetName: "", total: 0n }] },
       { ...genuine, vesting: [] },
       { ...genuine, endTime: genuine.startTime },
       { ...genuine, recoveryTime: genuine.endTime },
@@ -94,6 +96,15 @@ describe("vesting datum", () => {
     }
     const withToken = instance(genuine, [{ unit: POLICY + NAME, quantity: "1" }]);
     expect(isPayableInstance(withToken, genuine, POLICY, EMPLOYER)).toBe(false);
+  });
+
+  it("isPayableInstance accepts a salary in a token and rejects another token beside it", () => {
+    const { policyId, assetName } = TUSDM;
+    const datum = { ...genuine, vesting: [{ policyId, assetName, total: 9_000_000n }] };
+    const salary = { unit: unitOf(TUSDM), quantity: "9000000" };
+    const other = { unit: POLICY + NAME, quantity: "1" };
+    expect(isPayableInstance(instance(datum, [salary]), datum, POLICY, EMPLOYER)).toBe(true);
+    expect(isPayableInstance(instance(datum, [salary, other]), datum, POLICY, EMPLOYER)).toBe(false);
   });
 
   it("isPayableInstance accepts an instance that a partial claim left below its total", () => {

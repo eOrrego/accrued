@@ -11,6 +11,7 @@ import {
   type OpenListing,
   withdrawListingParts,
 } from "./listing.js";
+import type { PayAsset } from "./pay-asset.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
 import { chainTime, type SettingsInput } from "./settings.js";
 
@@ -58,11 +59,17 @@ export class Market {
   }
 
   /**
-   * list builds the listing of the payslip `unit` at `price` lovelace, fee
-   * included, open until `deadline`. The wallet provides the payslip, and its
-   * change address is the seller that the buy pays.
+   * list builds the listing of the payslip `unit` at `price` of `priceAsset`,
+   * fee included, open until `deadline`. `priceAsset` is the asset the payslip
+   * collects, or nobody can buy the listing. The wallet provides the payslip,
+   * and its change address is the seller that the buy pays.
    */
-  async list(unit: string, price: bigint, deadline: number): Promise<BuiltTx> {
+  async list(
+    unit: string,
+    price: bigint,
+    priceAsset: PayAsset,
+    deadline: number,
+  ): Promise<BuiltTx> {
     const { changeAddress } = await this.builder.readPayer(this.input.wallet);
     const parts = listParts({
       txBuilder: this.builder,
@@ -71,6 +78,7 @@ export class Market {
       payslipPolicy: this.input.payslipPolicy,
       seller: changeAddress,
       price,
+      priceAsset,
       deadline,
     });
     return this.builder.build(parts, { payer: this.input.wallet });

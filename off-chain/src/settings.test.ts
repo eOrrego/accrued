@@ -2,6 +2,7 @@ import { mConStr0, serializeData } from "@meshsdk/core";
 import { settingsDatumToData } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
+import { TUSDM } from "./pay-asset.js";
 import {
   decodeSettings,
   type PayrollParams,
@@ -24,7 +25,9 @@ const PARAMS: PayrollParams = {
   paused: false,
   maxPerPayslip: 1_000_000_000n,
   minClaimWindow: 120_000,
+  payAsset: { policyId: "", assetName: "" },
 };
+const USD = { policyId: TUSDM.policyId, assetName: TUSDM.assetName };
 
 describe("ProtocolSettings off-chain", () => {
   it("derives the settings NFT and address from a deployment", () => {
@@ -43,7 +46,7 @@ describe("ProtocolSettings off-chain", () => {
 
   it.each([true, false])("round-trips payroll params with paused = %s [P2]", (paused) => {
     const params = { ...PARAMS, paused };
-    const proposed = { ...PARAMS, paused: !paused, minClaimWindow: 600_000 };
+    const proposed = { ...PARAMS, paused: !paused, minClaimWindow: 600_000, payAsset: USD };
     const cbor = serializeData(
       settingsDatumToData({
         current: protocolSettingsData(params),
@@ -71,9 +74,12 @@ describe("ProtocolSettings off-chain", () => {
   });
 
   it("encodes the params as the on-chain test reads them [P1]", () => {
-    // The same hex is `off_chain_params` in on-chain/lib/protocol_settings.test.ak.
+    // on-chain/lib/protocol_settings.test.ak checks the same bytes.
     expect(serializeData(protocolSettingsData(PARAMS), "Mesh")).toBe(
-      "d8799fd8799fd879801a3b9aca001a0001d4c0ffff",
+      "d8799fd8799fd879801a3b9aca001a0001d4c04040ffff",
+    );
+    expect(serializeData(protocolSettingsData({ ...PARAMS, payAsset: USD }), "Mesh")).toBe(
+      "d8799fd8799fd879801a3b9aca001a0001d4c0581ce675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9490014df10745553444dffff",
     );
   });
 
@@ -86,11 +92,20 @@ describe("ProtocolSettings off-chain", () => {
   });
 
   it("rejects params that are not wrapped in a ProtocolSettings record", () => {
-    const unwrapped = mConStr0([mConStr0([]), 1_000_000_000n, 120_000]);
+    const unwrapped = mConStr0([mConStr0([]), 1_000_000_000n, 120_000, "", ""]);
     const cbor = serializeData(
       settingsDatumToData({ current: unwrapped, next: null, nextApply: null }),
       "Mesh",
     );
     expect(() => decodeSettings(cbor)).toThrow(/not a ProtocolSettings record/);
+  });
+
+  it("rejects params without a pay asset", () => {
+    const withoutAsset = mConStr0([mConStr0([mConStr0([]), 1_000_000_000n, 120_000])]);
+    const cbor = serializeData(
+      settingsDatumToData({ current: withoutAsset, next: null, nextApply: null }),
+      "Mesh",
+    );
+    expect(() => decodeSettings(cbor)).toThrow(/cannot be opened because its Settings names no pay asset/);
   });
 });

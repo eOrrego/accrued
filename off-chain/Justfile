@@ -33,9 +33,10 @@ dev: _install
 # Launch the payroll: the Settings instance with the payroll parameters, owned
 # by your wallet's key (the employer), plus the payslip credential
 # registration. Saves it to settings.json. <delay> is the minimum ms between
-# proposing a change and applying it.
-settings-init delay="0": _install
-    npx tsx src/cli.ts settings-init {{delay}}
+# proposing a change and applying it, and <asset> the one salaries are paid in:
+# ADA, tUSDM or USDCx.
+settings-init delay="0" asset="ADA": _install
+    npx tsx src/cli.ts settings-init {{delay}} {{asset}}
 
 # Pause the payroll: propose paused = true, then apply it. Claims keep working.
 pause: _install
@@ -46,7 +47,7 @@ unpause: _install
     npx tsx src/cli.ts unpause
 
 # Pay a period: one payslip and one salary lock per employee, written as
-# <address>:<lovelace>,... Submits to the local devnet if one is running
+# <address>:<amount>,... in base units of the pay asset. Submits to the local devnet if one is running
 # (INDEXER_URL in ../.env), else to Demeter (DEMETER_API_KEY) or Koios. Needs
 # MNEMONIC either way — see .env.example. Fails while the payroll is paused.
 pay employees period="": _install
