@@ -1,7 +1,7 @@
 import {
   applyParamsToScript,
   cst,
-  guard,
+  deserializeAddress,
   mConStr0,
   mint,
   mOutputReference,
@@ -19,6 +19,7 @@ import {
 import {
   assertLockValue,
   claimParts,
+  credentialToData,
   registerWithdrawalScript,
   type VestingDatum,
   vestingDatumToData,
@@ -26,6 +27,7 @@ import {
 } from "@contracts-library/meshjs";
 
 import { bundledBlueprint, findValidator, type SettingsRef } from "./contract.js";
+import { approvalParts, type Employer, employerCredential } from "./employer.js";
 import { mergeParts } from "./parts.js";
 import { formatAmount, lockFloor, valueOf } from "./pay-asset.js";
 import type { PayrollParams } from "./settings.js";
@@ -58,9 +60,9 @@ export type Payslip = {
 /**
  * payslipScript applies the payroll's parameters to the `payslip` validator
  * of the bundled blueprint: the Settings instance it reads, the vesting
- * script it locks salaries in, and the employer who signs each payment.
+ * script it locks salaries in, and the employer who approves each payment.
  */
-export function payslipScript(ref: SettingsRef, employerKeyHash: string): PlutusScript {
+export function payslipScript(ref: SettingsRef, employer: Employer): PlutusScript {
   if (bundledBlueprint === null) {
     throw new Error(
       "the payslip script cannot be built because no blueprint was bundled and the off-chain `just build` has to run first",
@@ -70,7 +72,7 @@ export function payslipScript(ref: SettingsRef, employerKeyHash: string): Plutus
     ref.policyId,
     ref.tokenName,
     vestingHash(),
-    employerKeyHash,
+    credentialToData(employerCredential(employer)),
   ]);
   return { code, version: "V3" };
 }
@@ -102,6 +104,12 @@ export function lockAddress(txBuilder: Pick<TxBuilder, "scriptAddress">, name: s
   return txBuilder.scriptAddress(vestingScript(), { type: "SCRIPT", value: name });
 }
 
+/** lockAddressParts returns the script hashes that an address of `lockAddress` is made of. */
+export function lockAddressParts(address: string): { payment: string; stake: string } {
+  const { scriptHash, stakeScriptCredentialHash } = deserializeAddress(address);
+  return { payment: scriptHash, stake: stakeScriptCredentialHash };
+}
+
 /**
  * registerParts registers the stake credential of `payslip`, which a zero
  * withdrawal needs before its first claim. The registration runs the
@@ -118,7 +126,9 @@ export type PayInput = {
   settingsUtxo: UTxO;
   /** A wallet UTxO the payment spends, which makes the payslip names unique. */
   seed: UTxO;
-  employerKeyHash: string;
+  employer: Employer;
+  /** The members who approve the payment when the employer is a team. */
+  approvers?: string[];
   employees: Employee[];
   /** When the salaries start to accrue, in POSIX milliseconds. */
   startTime: number;
@@ -132,8 +142,8 @@ export type PayInput = {
 /**
  * payParts returns the parts of a period payment and, for each employee, the
  * payslip unit, the lock address and the vesting datum of the lock. The
- * salaries are in the payroll's pay asset, and the employer's wallet pays them
- * and signs. The claim window counts from the later of the period's end and
+ * salaries are in the payroll's pay asset. The wallet that builds the payment
+ * pays them, and the employer approves it. The claim window counts from the later of the period's end and
  * `until`.
  *
  * It throws for an empty employee list and for a salary outside the payroll's
@@ -143,7 +153,7 @@ export function payParts(input: PayInput): {
   parts: PartEntry[];
   slips: { unit: string; address: string; datum: VestingDatum }[];
 } {
-  const { txBuilder, payslip, seed, employerKeyHash, employees, startTime, periodMs, until, params } =
+  const { txBuilder, payslip, seed, employer, employees, startTime, periodMs, until, params } =
     input;
   const { payAsset } = params;
   if (employees.length === 0) {
@@ -164,7 +174,7 @@ export function payParts(input: PayInput): {
     const name = payslipName(seed, 2 * i + 1);
     const datum: VestingDatum = {
       beneficiary: { kind: "script", hash: policy },
-      locker: { kind: "key", hash: employerKeyHash },
+      locker: employerCredential(employer),
       vesting: [{ ...payAsset, total: employee.amount }],
       startTime,
       endTime,
@@ -179,7 +189,7 @@ export function payParts(input: PayInput): {
   ]);
   const parts: PartEntry[] = [
     referenceInput({ utxo: input.settingsUtxo, label: "settings" }),
-    guard.pubKey({ keyHash: employerKeyHash }),
+    approvalParts(employer, input.approvers),
     spend.pubKey({ utxo: seed, label: "seed" }),
     mint.plutus({
       script: payslip,
@@ -266,7 +276,7 @@ export function claimWithPayslipParts(input: {
 export async function payslips(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
   payslip: PlutusScript,
-  employerKeyHash: string,
+  employer: Employer,
   walletUtxos: UTxO[],
   now: number,
   fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
@@ -281,7 +291,7 @@ export async function payslips(
       const name = unit.slice(policy.length);
       for (const instance of await fetchAddressUTxOs(lockAddress(txBuilder, name))) {
         const datum = readVestingDatum(instance);
-        if (!datum || !isPayableInstance(instance, datum, policy, employerKeyHash)) continue;
+        if (!datum || !isPayableInstance(instance, datum, policy, employer)) continue;
         if (holdsUnaccrued(instance, datum, now)) {
           found.push({ unit, holding, instance, datum });
         }

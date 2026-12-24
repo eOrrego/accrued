@@ -11,6 +11,7 @@ import {
   type OpenListing,
   withdrawListingParts,
 } from "./listing.js";
+import type { Employer } from "./employer.js";
 import type { PayAsset } from "./pay-asset.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
 import { chainTime, readTime, type SettingsInput } from "./settings.js";
@@ -24,7 +25,7 @@ export type MarketListing = OpenListing & { instance: ListedInstance | null };
 
 /**
  * The market of the payroll whose payslips have the policy `payslipPolicy` and
- * whose employer has the payment key `employerKeyHash`.
+ * whose employer has the payment key `employer`.
  */
 export class Market {
   readonly script: PlutusScript;
@@ -32,14 +33,14 @@ export class Market {
   readonly protocol: ListingProtocol;
   private readonly input: Pick<SettingsInput, "provider" | "wallet" | "network"> & {
     payslipPolicy: string;
-    employerKeyHash: string;
+    employer: Employer;
   };
   private readonly builder: TxBuilder;
 
   constructor(
     input: Pick<SettingsInput, "provider" | "wallet" | "network"> & {
       payslipPolicy: string;
-      employerKeyHash: string;
+      employer: Employer;
       protocol?: ListingProtocol;
     },
   ) {
@@ -53,13 +54,13 @@ export class Market {
   /** listings returns the open listings of the market, each with the instance its payslip collects. */
   async listings(): Promise<MarketListing[]> {
     const fetch = (address: string) => this.input.provider.fetchAddressUTxOs(address);
-    const { payslipPolicy, employerKeyHash } = this.input;
+    const { payslipPolicy, employer } = this.input;
     const open = await listings(this.builder, this.script, payslipPolicy, fetch);
     const now = await readTime(this.input.provider);
     return Promise.all(
       open.map(async (listing) => ({
         ...listing,
-        instance: await findInstance(this.builder, payslipPolicy, employerKeyHash, listing, now, fetch),
+        instance: await findInstance(this.builder, payslipPolicy, employer, listing, now, fetch),
       })),
     );
   }

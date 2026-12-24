@@ -28,6 +28,8 @@ import {
 } from "@contracts-library/meshjs";
 
 import { findSettingsUtxo, type PayrollProvider, type SettingsRef } from "./contract.js";
+import { approvalParts, type Employer, employerCredential } from "./employer.js";
+import { mergeParts } from "./parts.js";
 import { ADA, type PayAsset } from "./pay-asset.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
@@ -70,13 +72,13 @@ export async function readTime(fetcher: IFetcher): Promise<number> {
 
 /**
  * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
- * the key that may propose and apply changes, and the apply delay. Persist it
+ * the employer that may propose and apply changes, and the apply delay. Persist it
  * (see `saveDeployment` in ./node.ts); the payroll is bound to it.
  */
 export type SettingsDeployment = {
   seedUtxo: { txHash: string; outputIndex: number };
-  /** Payment key hash allowed to propose and apply changes. */
-  authKeyHash: string;
+  /** Who may propose and apply changes, pay periods and recover salaries. */
+  employer: Employer;
   /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
 };
@@ -111,7 +113,7 @@ export type SettingsState = {
 
 /** The contracts-library parameters of a deployment. */
 export function settingsParams(deployment: SettingsDeployment): SettingsParams {
-  const auth = { kind: "key", hash: deployment.authKeyHash } as const;
+  const auth = employerCredential(deployment.employer);
   return {
     seedUtxo: deployment.seedUtxo,
     proposeAuth: auth,
@@ -234,8 +236,8 @@ export function decodeSettings(datumCbor: string): {
   };
 }
 
-/** The payment key hash behind a change address. */
-function paymentKeyHash(address: string): string {
+/** paymentKeyHash returns the payment key hash of `address`. */
+export function paymentKeyHash(address: string): string {
   const { pubKeyHash } = deserializeAddress(address);
   if (!pubKeyHash) throw new Error("The wallet's change address has no payment key");
   return pubKeyHash;
@@ -262,11 +264,22 @@ export type SettingsInput = {
    * validity ranges into slots, and the local evaluator runs the scripts on it.
    */
   network: NetworkInput;
+  /**
+   * When the employer is a team, the payment key hashes of the members who
+   * approve the transactions, as many as the team requires.
+   */
+  approvers?: string[];
 };
 
 /**
- * Build the transaction that launches a new Settings instance owned by the
- * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
+ * How long the members of a team have to approve a payment or a proposal. A
+ * proposal can be applied once this time and the apply delay have passed.
+ */
+export const TEAM_APPROVAL_MS = 60 * 60_000;
+
+/**
+ * Build the transaction that launches a new Settings instance owned by
+ * `employer`, the wallet's key unless given: it spends a wallet UTxO as the one-shot seed, mints the settings
  * NFT and locks it with the payroll `params`, `DEFAULT_PAYROLL_PARAMS` unless
  * given. Returns the built, UNSIGNED transaction (`await built.sign()` then
  * `await built.submit()`) and the deployment to persist once it is submitted.
@@ -275,6 +288,7 @@ export async function launchSettings(
   input: SettingsInput & {
     applyDelay?: number;
     params?: PayrollParams;
+    employer?: Employer;
     /** Parts added to the launch transaction, derived from the new deployment. */
     extraParts?: (deployment: SettingsDeployment) => PartEntry[];
   },
@@ -284,10 +298,10 @@ export async function launchSettings(
   const seed = utxos[0];
   if (seed === undefined) throw new Error("No UTxOs found in wallet");
 
-  const authKeyHash = paymentKeyHash(changeAddress);
+  const employer = input.employer ?? { kind: "key", hash: paymentKeyHash(changeAddress) };
   const deployment: SettingsDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
-    authKeyHash,
+    employer,
     applyDelay: input.applyDelay ?? 0,
   };
 
@@ -299,13 +313,18 @@ export async function launchSettings(
       next: null,
       nextApply: null,
     },
-    applyAuth: { kind: "key", hash: authKeyHash },
+    applyAuth: employerCredential(employer),
+    authorizer: { manual: true },
     networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
     minUtxoLovelace: SETTINGS_LOVELACE,
   });
-  const built = await builder.build([parts, input.extraParts?.(deployment) ?? []], {
-    payer: input.wallet,
-  });
+  const built = await builder.build(
+    [
+      mergeParts(parts, approvalParts(employer, input.approvers)),
+      input.extraParts?.(deployment) ?? [],
+    ],
+    { payer: input.wallet },
+  );
   return { built, deployment };
 }
 
@@ -342,14 +361,15 @@ export class ProtocolSettings {
 
   /**
    * Build the transaction that proposes `params` as the new payroll
-   * parameters, valid from `now` (default: the chain's) for `ttlMs`. Returns
+   * parameters, valid from `now` (default: the chain's) for `ttlMs`, by default
+   * `PROPOSE_TTL_MS`, or `TEAM_APPROVAL_MS` when a team has to approve. Returns
    * the built, UNSIGNED transaction and the earliest time (POSIX ms) it can be
    * applied.
    */
   async proposeParams(
     params: PayrollParams,
     now?: number,
-    ttlMs = PROPOSE_TTL_MS,
+    ttlMs = this.deployment.employer.kind === "team" ? TEAM_APPROVAL_MS : PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
@@ -364,9 +384,10 @@ export class ProtocolSettings {
       settingsUtxo: utxo,
       datum,
       newValue: protocolSettingsData(params),
-      proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
+      proposeAuth: employerCredential(this.deployment.employer),
+      authorizer: { manual: true },
     });
-    const built = await this.builder.build(parts, { payer: this.input.wallet });
+    const built = await this.builder.build(this.approved(parts), { payer: this.input.wallet });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
 
@@ -383,8 +404,14 @@ export class ProtocolSettings {
       settingsUtxo: utxo,
       datum,
       validFrom,
-      applyAuth: { kind: "key", hash: this.deployment.authKeyHash },
+      applyAuth: employerCredential(this.deployment.employer),
+      authorizer: { manual: true },
     });
-    return this.builder.build(parts, { payer: this.input.wallet });
+    return this.builder.build(this.approved(parts), { payer: this.input.wallet });
+  }
+
+  /** approved adds the employer's approval to the parts of a Settings change. */
+  private approved(parts: PartEntry[]): PartEntry[] {
+    return mergeParts(parts, approvalParts(this.deployment.employer, this.input.approvers));
   }
 }

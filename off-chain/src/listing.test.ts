@@ -175,13 +175,13 @@ describe("listing", () => {
     const otherPayslip = instanceUtxo(vestingDatum(), 80_000_000n, lockAddress(builder, "ee".repeat(28)));
     const genuine = instanceUtxo();
     const richer = instanceUtxo(vestingDatum(), 55_000_000n);
-    const found = await findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async (address) =>
+    const found = await findInstance(builder, POLICY, { kind: "key", hash: EMPLOYER_KEY }, open, NOW, async (address) =>
       address === lockAddress(builder, name)
         ? [forged, tokens, short, noDatum, otherPayslip, richer, genuine]
         : [],
     );
     expect(found?.utxo).toEqual(richer);
-    expect(await findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async () => [forged, short])).toBeNull();
+    expect(await findInstance(builder, POLICY, { kind: "key", hash: EMPLOYER_KEY }, open, NOW, async () => [forged, short])).toBeNull();
   });
 
   it("findInstance skips a richer instance that the buyer would not find among their payslips", async () => {
@@ -196,7 +196,7 @@ describe("listing", () => {
       vestingDatum({ vesting: [{ policyId: "", assetName: "", total: 200_000_000n }] }),
       90_000_000n,
     );
-    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, EMPLOYER_KEY, open, NOW, async () => utxos);
+    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, { kind: "key", hash: EMPLOYER_KEY }, open, NOW, async () => utxos);
     const genuine = instanceUtxo();
     for (const forged of [seller, withToken, neverAccrues]) {
       expect(await find([forged])).toBeNull();
@@ -213,7 +213,7 @@ describe("listing", () => {
         serializeData(vestingDatumToData(vestingDatum({ vesting }))),
       );
     const priced = { ...open, listing: { ...listingTerms, priceAsset: USD } };
-    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, EMPLOYER_KEY, priced, NOW, async () => utxos);
+    const find = (utxos: UTxO[]) => findInstance(builder, POLICY, { kind: "key", hash: EMPLOYER_KEY }, priced, NOW, async () => utxos);
     expect((await find([instanceUtxo(), holding(39_999_999n), holding(40_000_000n)]))?.utxo).toEqual(
       holding(40_000_000n),
     );

@@ -257,7 +257,7 @@ const PERIOD_MS = 120_000;
       treasury: third.address,
     };
     const marketOf = (wallet: Parameters<typeof payroll>[0]) =>
-      new Market({ provider, wallet, network, payslipPolicy: policy, employerKeyHash: launch.deployment.authKeyHash, protocol: market });
+      new Market({ provider, wallet, network, payslipPolicy: policy, employer: launch.deployment.employer, protocol: market });
     const listing = marketOf(investor.wallet).script;
     const price = 4_000_000n;
     const openListings = () => marketOf(investor.wallet).listings();

@@ -17,7 +17,7 @@ const DEPLOYMENT: SettingsDeployment = {
     txHash: "0000000000000000000000000000000000000000000000000000000000000000",
     outputIndex: 0,
   },
-  authKeyHash: "00000000000000000000000000000000000000000000000000000000",
+  employer: { kind: "key", hash: "00".repeat(28) },
   applyDelay: 0,
 };
 

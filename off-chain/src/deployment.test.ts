@@ -14,7 +14,7 @@ const builder = new TxBuilder({ network: "preprod" });
 // deployment, so a contract that changes without a new deployment fails here.
 describe("the deployment on preprod", () => {
   const settings = settingsRefFor(deployment, 0);
-  const payslip = payslipScript(settings, deployment.authKeyHash);
+  const payslip = payslipScript(settings, deployment.employer);
   const listing = listingScript(payslipPolicy(payslip));
   const values: [string, string][] = [
     ["Settings policy", settings.policyId],

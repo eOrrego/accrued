@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mConStr0, output, pubKeyAddress, serializeAddressObj, validity, withdrawal } from "@meshsdk/core";
+import { guard, mConStr0, output, pubKeyAddress, serializeAddressObj, validity, withdrawal } from "@meshsdk/core";
 import { vestingScript } from "@contracts-library/meshjs";
 
 import { mergeParts } from "./parts.js";
@@ -14,5 +14,10 @@ describe("mergeParts", () => {
     const second = [false, output({ address, value: { lovelace: 3_000_000n } }), zeroWithdrawal(), validity({ from: 1_000 })];
     const merged = mergeParts(first, second) as { kind: string }[];
     expect(merged.map((p) => p.kind)).toEqual(["output", "withdrawal", "validity", "output"]);
+  });
+
+  it("mergeParts keeps one guard per key", () => {
+    const [ana, bruno] = ["a1", "b2"].map((byte) => guard.pubKey({ keyHash: byte.repeat(28) }));
+    expect(mergeParts([ana], [bruno, ana])).toEqual([ana, bruno]);
   });
 });

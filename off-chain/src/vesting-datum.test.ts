@@ -18,14 +18,14 @@ import { lockAddress } from "./payslip.js";
 import { protocolSettingsData, DEFAULT_PAYROLL_PARAMS } from "./settings.js";
 import { decodeVestingDatum, isPayableInstance, vestingHash } from "./vesting-datum.js";
 
-const EMPLOYER = "e0".repeat(28);
+const EMPLOYER = { kind: "key", hash: "e0".repeat(28) } as const;
 const POLICY = "b0".repeat(28);
 const NAME = "a1".repeat(28);
 const builder = new TxBuilder({ network: "preprod" });
 
 const genuine: VestingDatum = {
   beneficiary: { kind: "script", hash: POLICY },
-  locker: { kind: "key", hash: EMPLOYER },
+  locker: EMPLOYER,
   vesting: [{ policyId: "", assetName: "", total: 5_000_000n }],
   startTime: 1_700_000_000_000,
   endTime: 1_700_000_120_000,

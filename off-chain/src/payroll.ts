@@ -9,6 +9,8 @@ import {
 } from "@meshsdk/core";
 import { cancelParts, slotStart, type VestingDatum } from "@contracts-library/meshjs";
 
+import { approvalParts, type Employer, registerTeamParts, type Team } from "./employer.js";
+import { mergeParts } from "./parts.js";
 import {
   claimWithPayslipParts,
   type Employee,
@@ -28,6 +30,7 @@ import {
   type SettingsDeployment,
   type SettingsInput,
   settingsRefFor,
+  TEAM_APPROVAL_MS,
 } from "./settings.js";
 import { isPayableInstance, readVestingDatum } from "./vesting-datum.js";
 
@@ -49,9 +52,16 @@ const MIN_PAY_TTL_MS = 2 * 60_000;
 /**
  * payUntil returns the last moment that a payment built at `now` is valid. It
  * is the end of the period when that falls within the limits, so the claim
- * window counts from the end of the period.
+ * window counts from the end of the period. A payment of a team stays valid
+ * for `approvalMs`, the time its members have to approve it.
  */
-export function payUntil(now: number, endTime: number): number {
+export function payUntil(
+  now: number,
+  endTime: number,
+  employer: Employer,
+  approvalMs = TEAM_APPROVAL_MS,
+): number {
+  if (employer.kind === "team") return now + approvalMs;
   return Math.min(now + PAY_TTL_MS, Math.max(endTime, now + MIN_PAY_TTL_MS));
 }
 
@@ -68,19 +78,31 @@ export const MAX_EMPLOYEES_PER_PAYMENT = 24;
 export type Recoverable = { instance: UTxO; datum: VestingDatum };
 
 /**
+ * registerTeam builds the transaction that registers the credential of
+ * `team`, which its approvals need. Any wallet can send it, once per team and
+ * before the team launches its first payroll. The ledger refuses it when the
+ * credential is already registered.
+ */
+export async function registerTeam(input: SettingsInput & { team: Team }): Promise<BuiltTx> {
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  return builder.build(registerTeamParts(input.team), { payer: input.wallet });
+}
+
+/**
  * launchPayroll builds the transaction that launches a payroll: the Settings
- * instance with `params`, owned by the wallet's key, and the registration of
- * the payslip stake credential that claims need. Returns the built, UNSIGNED
- * transaction and the deployment to persist once it is submitted.
+ * instance with `params`, owned by `employer`, the wallet's key unless given,
+ * and the registration of the payslip stake credential that claims need.
+ * Returns the built, UNSIGNED transaction and the deployment to persist once
+ * it is submitted.
  */
 export async function launchPayroll(
-  input: SettingsInput & { applyDelay?: number; params?: PayrollParams },
+  input: SettingsInput & { applyDelay?: number; params?: PayrollParams; employer?: Employer },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const networkId = networkConfig(input.network).networkId;
   return launchSettings({
     ...input,
     extraParts: (deployment) =>
-      registerParts(payslipScript(settingsRefFor(deployment, networkId), deployment.authKeyHash)),
+      registerParts(payslipScript(settingsRefFor(deployment, networkId), deployment.employer)),
   });
 }
 
@@ -89,21 +111,25 @@ export class Payroll {
   readonly settings: ProtocolSettings;
   readonly payslip: PlutusScript;
   readonly policy: string;
-  readonly employerKeyHash: string;
+  readonly employer: Employer;
+  /** The members who approve the transactions of this object, for a team. */
+  readonly approvers: string[];
   private readonly input: SettingsInput & { deployment: SettingsDeployment };
   private readonly builder: TxBuilder;
 
   constructor(input: SettingsInput & { deployment: SettingsDeployment }) {
     this.input = input;
     this.settings = new ProtocolSettings(input);
-    this.employerKeyHash = input.deployment.authKeyHash;
-    this.payslip = payslipScript(this.settings.ref, this.employerKeyHash);
+    this.employer = input.deployment.employer;
+    this.approvers = input.approvers ?? [];
+    this.payslip = payslipScript(this.settings.ref, this.employer);
     this.policy = payslipPolicy(this.payslip);
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
   }
 
   /**
-   * pay builds the payment of a period to `employees`, signed by the employer.
+   * pay builds the payment of a period to `employees`, which the employer
+   * approves. A team approves it with the signatures of `approvers`.
    * The period starts at `startTime`, by default `DEFAULT_START_DELAY_MS`
    * after the chain's time, and accrues over `periodMs`. The payment spends
    * the wallet UTxO with the most lovelace as its seed.
@@ -112,7 +138,7 @@ export class Payroll {
    */
   async pay(
     employees: Employee[],
-    options: { startTime?: number; periodMs?: number } = {},
+    options: { startTime?: number; periodMs?: number; approvalMs?: number } = {},
   ): Promise<{ built: BuiltTx; slips: ReturnType<typeof payParts>["slips"] }> {
     const { utxo: settingsUtxo, state } = await this.settings.fetch();
     const seed = await this.seed();
@@ -124,11 +150,12 @@ export class Payroll {
       payslip: this.payslip,
       settingsUtxo,
       seed,
-      employerKeyHash: this.employerKeyHash,
+      employer: this.employer,
+      approvers: this.approvers,
       employees,
       startTime,
       periodMs,
-      until: payUntil(now, startTime + periodMs),
+      until: payUntil(now, startTime + periodMs, this.employer, options.approvalMs),
       params: state.params,
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });
@@ -141,7 +168,7 @@ export class Payroll {
     return payslips(
       this.builder,
       this.payslip,
-      this.employerKeyHash,
+      this.employer,
       utxos.map(toMeshUtxo),
       await readTime(this.input.provider),
       (address) => this.input.provider.fetchAddressUTxOs(address),
@@ -178,7 +205,7 @@ export class Payroll {
         const datum = readVestingDatum(instance);
         if (
           datum &&
-          isPayableInstance(instance, datum, this.policy, this.employerKeyHash)
+          isPayableInstance(instance, datum, this.policy, this.employer)
         ) {
           found.push({ instance, datum });
         }
@@ -189,7 +216,8 @@ export class Payroll {
 
   /**
    * recover builds the employer's recovery of `recoverable`, valid once the
-   * chain's time reaches its recovery time.
+   * chain's time reaches its recovery time. The wallet that builds it gets the
+   * salary.
    */
   async recover({ instance, datum }: Recoverable): Promise<BuiltTx> {
     const validFrom = slotStart(this.builder, await chainTime(this.input.provider));
@@ -198,7 +226,10 @@ export class Payroll {
         `the instance cannot be recovered because its recovery time is ${new Date(datum.recoveryTime).toISOString()}`,
       );
     }
-    const parts = cancelParts({ vestingUtxo: instance, datum, validFrom });
+    const parts = mergeParts(
+      cancelParts({ vestingUtxo: instance, datum, validFrom, authorizer: { manual: true } }),
+      approvalParts(this.employer, this.approvers),
+    );
     return this.builder.build(parts, { payer: this.input.wallet });
   }
 

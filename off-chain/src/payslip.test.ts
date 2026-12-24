@@ -21,7 +21,7 @@ import {
 } from "./payslip.js";
 import { DEFAULT_PAYROLL_PARAMS, type PayrollParams } from "./settings.js";
 
-const EMPLOYER = "e0".repeat(28);
+const EMPLOYER = { kind: "key", hash: "e0".repeat(28) } as const;
 const SETTINGS: SettingsRef = {
   policyId: "5e".repeat(28),
   tokenName: "",
@@ -34,7 +34,7 @@ const keyAddress = (hash: string) => serializeAddressObj(pubKeyAddress(hash), 0)
 
 const seed: UTxO = {
   input: { txHash: "c0".repeat(32), outputIndex: 0 },
-  output: { address: keyAddress(EMPLOYER), amount: [{ unit: "lovelace", quantity: "20000000" }] },
+  output: { address: keyAddress(EMPLOYER.hash), amount: [{ unit: "lovelace", quantity: "20000000" }] },
 };
 const settingsUtxo: UTxO = {
   input: { txHash: "5d".repeat(32), outputIndex: 0 },
@@ -62,7 +62,7 @@ const pay = (list = employees, params = DEFAULT_PAYROLL_PARAMS, until = END) =>
     payslip,
     settingsUtxo,
     seed,
-    employerKeyHash: EMPLOYER,
+    employer: EMPLOYER,
     employees: list,
     startTime: 1_700_000_060_000,
     periodMs: 120_000,
@@ -146,7 +146,7 @@ describe("payslip", () => {
     expect(slips.map((s) => s.datum.vesting[0].total)).toEqual([5_000_000n, 10_000_000n]);
     expect(slips[0].datum).toMatchObject({
       beneficiary: { kind: "script", hash: policy },
-      locker: { kind: "key", hash: EMPLOYER },
+      locker: EMPLOYER,
       startTime: 1_700_000_060_000,
       endTime: 1_700_000_180_000,
       recoveryTime: 1_700_000_300_000,

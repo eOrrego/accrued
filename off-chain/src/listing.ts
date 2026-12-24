@@ -23,6 +23,7 @@ import {
 import type { VestingDatum } from "@contracts-library/meshjs";
 
 import { bundledBlueprint, findValidator } from "./contract.js";
+import type { Employer } from "./employer.js";
 import { type PayAsset, quantityIn, sameAsset, valueOf } from "./pay-asset.js";
 import { lockAddress } from "./payslip.js";
 import { type ListingProtocol, PROTOCOL } from "./protocol.js";
@@ -241,7 +242,7 @@ export function isCollectableInstance(
 export async function findInstance(
   txBuilder: Pick<TxBuilder, "scriptAddress">,
   payslipPolicy: string,
-  employerKeyHash: string,
+  employer: Employer,
   open: OpenListing,
   now: number,
   fetchAddressUTxOs: (address: string) => Promise<UTxO[]>,
@@ -258,7 +259,7 @@ export async function findInstance(
       continue;
     }
     if (!isCollectableInstance(utxo, datum, payslipPolicy, open.listing)) continue;
-    if (!isPayableInstance(utxo, datum, payslipPolicy, employerKeyHash)) continue;
+    if (!isPayableInstance(utxo, datum, payslipPolicy, employer)) continue;
     if (!holdsUnaccrued(utxo, datum, now)) continue;
     if (!best || held(utxo) > held(best.utxo)) {
       best = { utxo, datum };

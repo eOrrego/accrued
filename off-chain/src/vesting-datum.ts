@@ -1,6 +1,7 @@
 import { deserializeAddress, deserializeDatum, resolveScriptHash, type UTxO } from "@meshsdk/core";
 import { type Credential, type VestingDatum, vestedQuantity, vestingScript } from "@contracts-library/meshjs";
 
+import { type Employer, employerCredential } from "./employer.js";
 import { isAda, MIN_OUTPUT_LOVELACE, quantityIn, unitOf } from "./pay-asset.js";
 
 // Reading the vesting instances a period payment creates. Each instance is a
@@ -76,7 +77,7 @@ export function decodeVestingDatum(cbor: string): VestingDatum {
 
 /**
  * isPayableInstance reports whether `utxo`, holding `datum`, is a salary lock
- * that the payroll of `payslipPolicy` and `employerKeyHash` can create: rules
+ * that the payroll of `payslipPolicy` and `employer` can create: rules
  * P4 to P7 of the `payslip` validator, without the limits that Settings sets
  * (the maximum per payslip, the minimum claim window and the pay asset). The
  * pay asset is not checked because the employer can change it after a payment:
@@ -91,14 +92,15 @@ export function isPayableInstance(
   utxo: UTxO,
   datum: VestingDatum,
   payslipPolicy: string,
-  employerKeyHash: string,
+  employer: Employer,
 ): boolean {
   const { scriptHash, stakeScriptCredentialHash } = deserializeAddress(utxo.output.address);
   if (scriptHash !== vestingHash() || !stakeScriptCredentialHash) return false;
   if (utxo.output.scriptRef) return false;
   const { beneficiary, locker, vesting, startTime, endTime, recoveryTime } = datum;
   if (beneficiary.kind !== "script" || beneficiary.hash !== payslipPolicy) return false;
-  if (locker.kind !== "key" || locker.hash !== employerKeyHash) return false;
+  const { kind, hash } = employerCredential(employer);
+  if (locker.kind !== kind || locker.hash !== hash) return false;
   if (!(startTime < endTime && endTime < recoveryTime)) return false;
   const [asset, ...rest] = vesting;
   if (!asset || rest.length > 0 || asset.total <= 0n) return false;
