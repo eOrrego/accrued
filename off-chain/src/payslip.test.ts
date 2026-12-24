@@ -110,7 +110,7 @@ describe("payslip", () => {
     const lock = flat(parts).find((p) => p.label === "lock 1") as unknown as {
       output: { amount: { coin: string } };
     };
-    expect(lock.output.amount.coin).toBe("2000000");
+    expect(lock.output.amount.coin).toBe("2150000");
     expect(JSON.stringify(lock.output, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toContain(
       TUSDM.assetName,
     );

@@ -47,7 +47,8 @@ unpause: _install
     npx tsx src/cli.ts unpause
 
 # Pay a period: one payslip and one salary lock per employee, written as
-# <address>:<amount>,... in base units of the pay asset. Submits to the local devnet if one is running
+# <address>:<amount>,... in base units of the pay asset. Submits to the local
+# devnet if one is running
 # (INDEXER_URL in ../.env), else to Demeter (DEMETER_API_KEY) or Koios. Needs
 # MNEMONIC either way — see .env.example. Fails while the payroll is paused.
 pay employees period="": _install
