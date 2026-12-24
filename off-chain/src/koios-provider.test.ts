@@ -40,6 +40,19 @@ describe("KoiosProvider", () => {
     expect(requests.map((r) => r.headers.authorization)).toEqual([undefined, "Bearer secret"]);
   });
 
+  it("fetchUTxOs lists the outputs in the order of the transaction", async () => {
+    const output = (tx_index: number) => ({
+      tx_hash: "ab".repeat(32),
+      tx_index,
+      value: "1000000",
+      asset_list: [],
+      payment_addr: { bech32: "addr_test1x" },
+    });
+    const { url } = await koios(() => ({ status: 200, body: [{ outputs: [0, 2, 4, 3, 1].map(output) }] }));
+    const outputs = await new KoiosProvider(url).fetchUTxOs("ab".repeat(32));
+    expect(outputs.map((u) => u.input.outputIndex)).toEqual([0, 1, 2, 3, 4]);
+  });
+
   it("answers blocks/latest from the tip", async () => {
     const { url, requests } = await koios(() => ({
       status: 200,

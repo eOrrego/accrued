@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ProviderError, TxBuildError } from "@meshsdk/core";
-import { ATTACKS, type Outcome, verdictOf } from "./attacks";
+import { ProviderError, TxBuildError, type UTxO } from "@meshsdk/core";
+import { ATTACKS, type Outcome, verdictOf, withoutPayslips } from "./attacks";
 
 const [noPayslip] = ATTACKS;
 const deregister = ATTACKS.find((attack) => attack.id === "deregister")!;
@@ -15,6 +15,19 @@ const scriptFailure = (part: string, message: string) =>
   new TxBuildError("EVALUATION_FAILED", `script evaluation failed: ${message}`, {
     details: { tx: "84a4", failures: [{ tag: "REWARD", index: 0, message, logs: [], part }] },
   } as never);
+
+describe("withoutPayslips", () => {
+  const policy = "aa".repeat(28);
+  const holding = (outputIndex: number, ...units: string[]): UTxO => ({
+    input: { txHash: "00".repeat(32), outputIndex },
+    output: { address: "addr_test1x", amount: ["lovelace", ...units].map((unit) => ({ unit, quantity: "1" })) },
+  });
+
+  it("keeps ADA and other tokens, and drops the payslips of the payroll", () => {
+    const utxos = [holding(0), holding(1, `${"bb".repeat(28)}01`), holding(2, `${policy}01`)];
+    expect(withoutPayslips(utxos, policy).map((u) => u.input.outputIndex)).toEqual([0, 1]);
+  });
+});
 
 describe("verdictOf", () => {
   it("maps a failed script in the attack's part to the attack's rule and test", () => {

@@ -6,7 +6,7 @@ import { type Schedule, scheduleOf } from "./accrued";
  * its transaction on the app's network, or null to show the example payslip.
  */
 export const SHOWCASE_PAY_TX: string | null =
-  "978e5ca24ed48d4eca3bd1bc2d430fc0c45255c750a812317de2ef8f2a49745f";
+  "a2c8b7ca2e2e224cd03caf913cebef96599378ad73db38da465041201f62bb72";
 
 const DAY_MS = 86_400_000;
 

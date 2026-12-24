@@ -2,10 +2,12 @@ import { KoiosProvider as MeshKoiosProvider, type UTxO } from "@meshsdk/core";
 
 // Koios is the provider when neither a devnet nor a Demeter key is configured,
 // and the one the frontend reaches through its hosting proxy. This class
-// changes four behaviours of Mesh's KoiosProvider:
+// changes five behaviours of Mesh's KoiosProvider:
 //
 //   - fetchAddressUTxOs fails on any answer that is not 200, where Mesh
 //     returns an empty list, so a rate limit never looks like an empty wallet;
+//   - fetchUTxOs lists the outputs of a transaction in their order in it,
+//     which Koios does not keep;
 //   - the client built from a URL sends no `authorization` header without a
 //     token, where Mesh sends `Bearer undefined` and Koios answers 403;
 //   - `get("blocks/latest")` answers from Koios' `tip`, so `chainTime` reads
@@ -81,6 +83,12 @@ export class KoiosProvider extends MeshKoiosProvider {
     return asset === undefined
       ? utxos
       : utxos.filter((utxo) => utxo.output.amount.some((a) => a.unit === asset));
+  }
+
+  /** fetchUTxOs lists the outputs of the transaction `hash` by index, or only the one at `index`. */
+  override async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
+    const outputs = await super.fetchUTxOs(hash, index);
+    return outputs.sort((a, b) => a.input.outputIndex - b.input.outputIndex);
   }
 
   /** Milliseconds submitTx waits before each new delivery of the same bytes. */

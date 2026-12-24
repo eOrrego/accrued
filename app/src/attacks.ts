@@ -39,7 +39,7 @@ export type Target = {
   holding: UTxO | null;
   /** A UTxO of the payer that holds another payslip of the payroll, or null. */
   other: UTxO | null;
-  /** The payer's UTxOs that hold only ADA, so no payslip of the payer joins a build. */
+  /** The payer's UTxOs without payslips of the payroll, so none of them joins a build. */
   payer: PayerSnapshotInput;
   validFrom: number;
 };
@@ -144,6 +144,10 @@ export const ATTACKS: Attack[] = [
   },
 ];
 
+/** withoutPayslips lists the UTxOs of `utxos` that hold no payslip of the payslip policy `policy`. */
+export const withoutPayslips = (utxos: UTxO[], policy: string): UTxO[] =>
+  utxos.filter((u) => u.output.amount.every((a) => !a.unit.startsWith(policy)));
+
 /**
  * readTarget reads the demo salary from the chain: the instance that the
  * showcase payment locked, the UTxO that holds its payslip, and the UTxOs of
@@ -170,7 +174,7 @@ export const readTarget = async (
     ...found,
     holding: holding ?? null,
     other: other ?? null,
-    payer: { changeAddress: PAYER, utxos: owned.filter((u) => u.output.amount.every((a) => a.unit === "lovelace")) },
+    payer: { changeAddress: PAYER, utxos: withoutPayslips(owned, payroll.policy) },
     validFrom: slotStart(builder, await chainTime(provider)),
   };
 };
