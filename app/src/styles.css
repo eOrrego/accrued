@@ -886,6 +886,10 @@ section > .card {
   max-width: 46rem;
 }
 
+section > .card + .card {
+  margin-top: 20px;
+}
+
 .card > button {
   align-self: flex-start;
   min-width: 11rem;

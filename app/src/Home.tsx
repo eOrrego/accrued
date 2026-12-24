@@ -36,7 +36,8 @@ type Props = {
 };
 
 const TAG_NOTES: Record<PayrollTag, string> = {
-  Yours: "This wallet runs it, alone or with a team.",
+  Yours: "This wallet runs it alone.",
+  "Your team": "A team runs it, and this wallet is a member.",
   "Shared with you": "Opened from a payroll link.",
   Demo: "The payroll this project deployed. Only its employer pays from it.",
 };
@@ -299,7 +300,12 @@ export const Home = ({
                 <span className="label">{tag}</span>
                 <code title={id}>{deployment.seedUtxo.txHash.slice(0, 16)}…</code>
               </header>
-              <p className="muted">{TAG_NOTES[tag]}</p>
+              <p className="muted">
+                {TAG_NOTES[tag]}
+                {tag === "Your team" &&
+                  deployment.employer.kind === "team" &&
+                  ` ${deployment.employer.required} of ${deployment.employer.members.length} approve.`}
+              </p>
               <button
                 aria-label={`Open ${tag} payroll ${deployment.seedUtxo.txHash.slice(0, 16)}`}
                 onClick={() => onOpen(deployment)}
@@ -315,6 +321,7 @@ export const Home = ({
         wallet={wallet}
         provider={provider}
         walletKeyHash={walletKeyHash}
+        payrolls={payrolls}
         onSent={onApproved}
       />
     </section>

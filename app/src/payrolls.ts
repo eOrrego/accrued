@@ -85,17 +85,17 @@ export const rememberPayroll = (storage: Storage, deployment: SettingsDeployment
   if (!ids.includes(id)) storage.setItem(STORAGE_KEY, JSON.stringify([...ids, id]));
 };
 
-export type PayrollTag = "Yours" | "Shared with you" | "Demo";
+export type PayrollTag = "Yours" | "Your team" | "Shared with you" | "Demo";
 
-const TAG_ORDER: PayrollTag[] = ["Yours", "Shared with you", "Demo"];
+const TAG_ORDER: PayrollTag[] = ["Yours", "Your team", "Shared with you", "Demo"];
 
 /**
  * tagPayrolls tags each payroll by its relation to the wallet whose key hash
- * is `walletKeyHash`: the ones it runs alone or with a team, the ones shared
- * with it, and `demo`.
+ * is `walletKeyHash`: the ones it runs alone, the ones a team with it runs, the
+ * ones shared with it, and `demo`.
  * The demo payroll keeps its tag even when the wallet owns it.
  *
- * It returns the wallet's payrolls first, then the shared ones, and the demo
+ * It returns the wallet's payrolls first, then the ones of its teams, the shared ones, and the demo
  * payroll last, keeping the given order within each tag.
  */
 export const tagPayrolls = (
@@ -108,7 +108,9 @@ export const tagPayrolls = (
     encodePayrollId(deployment) === demoId
       ? "Demo"
       : isMember(deployment.employer, walletKeyHash)
-        ? "Yours"
+        ? deployment.employer.kind === "team"
+          ? "Your team"
+          : "Yours"
         : "Shared with you";
   return payrolls
     .map((deployment) => ({ deployment, tag: tagOf(deployment) }))

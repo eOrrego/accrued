@@ -1,22 +1,26 @@
 import { useState } from "react";
 import { type BuiltTx, TxBuilder } from "@meshsdk/core";
 import {
+  ADA,
   type Approval,
+  formatAmount,
   type PayrollProvider,
   readApproval,
   type SettingsDeployment,
   type Team,
 } from "accrued-off-chain";
-import { decodeApproval, describeApproval, encodeApproval, memberLabel } from "./approvals";
+import { decodeApproval, describeApproval, describePayroll, encodeApproval, memberLabel } from "./approvals";
 import { NETWORK, submitWithWallet, type Wallet } from "./chain";
 import { CopyButton, Receipt } from "./Feedback";
+import { encodePayrollId } from "./payrolls";
 import { formatTime } from "./shared";
 
 /** A transaction that waits for the signatures of other members. */
-export type Shared = { code: string; missing: string[]; until: number | null };
+export type Shared = { txHash: string; code: string; missing: string[]; until: number | null };
 
 /** shareOf returns what the next member needs to approve `built`, which this wallet already signed. */
 export const shareOf = (deployment: SettingsDeployment, built: BuiltTx): Shared => ({
+  txHash: built.txHash,
   code: encodeApproval(deployment, built.partialTx),
   missing: built.missing.map(({ keyHash }) => keyHash),
   until: built.validity?.until ?? null,
@@ -88,6 +92,8 @@ type ApproveProps = {
   wallet: Wallet;
   provider: PayrollProvider;
   walletKeyHash: string;
+  /** The payrolls this browser knows. */
+  payrolls: SettingsDeployment[];
   /** Called when the last approval sends the transaction. */
   onSent: (deployment: SettingsDeployment, approval: Approval, txHash: string) => void;
 };
@@ -99,8 +105,10 @@ type Received = { deployment: SettingsDeployment; built: BuiltTx; approval: Appr
  * says what it does, and signs it with the connected wallet. The last approval
  * sends it. A transaction that does anything besides one action of the
  * payroll, or that spends from this wallet, is refused before it can be signed.
+ * The code also says which payroll it is, so the view shows who runs it and
+ * warns when this browser does not know it.
  */
-export const ApproveForTeam = ({ wallet, provider, walletKeyHash, onSent }: ApproveProps) => {
+export const ApproveForTeam = ({ wallet, provider, walletKeyHash, payrolls, onSent }: ApproveProps) => {
   const [code, setCode] = useState("");
   const [received, setReceived] = useState<Received | null>(null);
   const [shared, setShared] = useState<{ team: Team; share: Shared } | null>(null);
@@ -148,7 +156,11 @@ export const ApproveForTeam = ({ wallet, provider, walletKeyHash, onSent }: Appr
     });
 
   const summary = received && describeApproval(received.approval);
-  const until = received?.built.validity?.until;
+  const { until, from } = received?.built.validity ?? {};
+  const known =
+    received !== null &&
+    payrolls.some((payroll) => encodePayrollId(payroll) === encodePayrollId(received.deployment));
+  const about = received && describePayroll(received.deployment, walletKeyHash, known);
   return (
     <>
       <div className="section-head">
@@ -172,15 +184,25 @@ export const ApproveForTeam = ({ wallet, provider, walletKeyHash, onSent }: Appr
             }}
           />
         </label>
-        {summary && (
+        {received && about && summary && (
           <div className="summary">
+            {about.warning && <p className="error" role="alert">{about.warning}</p>}
             <strong>{summary.title}</strong>
             <ul>
               {summary.lines.map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
-            {until !== undefined && <p>It has to be sent before {formatTime(until)}.</p>}
+            <ul className="muted">
+              {about.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+              <li>
+                Network fee: {formatAmount(received.built.fee, ADA)}, paid by who built it.
+              </li>
+              {from !== undefined && from > Date.now() && <li>It cannot be sent before {formatTime(from)}.</li>}
+              {until !== undefined && <li>It has to be sent before {formatTime(until)}.</li>}
+            </ul>
           </div>
         )}
         {error && <p className="error" role="alert">{error}</p>}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pubKeyAddress, scriptAddress, serializeAddressObj } from "@meshsdk/core";
 import { type Approval, type SettingsDeployment, teamOf } from "accrued-off-chain";
-import { approversWith, decodeApproval, describeApproval, encodeApproval, memberLabel, readTeam } from "./approvals";
+import { approversWith, decodeApproval, describeApproval, describePayroll, encodeApproval, memberLabel, readTeam } from "./approvals";
 import { decodePayrollId, encodePayrollId, tagPayrolls } from "./payrolls";
 
 const key = (i: number) => i.toString(16).padStart(2, "0").repeat(28);
@@ -31,10 +31,10 @@ describe("the id of a payroll that a team runs", () => {
     expect(() => decodePayrollId(id)).toThrow(/id is malformed/);
   });
 
-  it("is one of the payrolls of each member", () => {
+  it("is a payroll of the team of each member", () => {
     const demo = { ...payroll, seedUtxo: { ...payroll.seedUtxo, outputIndex: 9 } };
     const tagFor = (keyHash: string) => tagPayrolls([payroll], demo, keyHash)[0].tag;
-    expect([ANA, BRUNO, CARLA].map(tagFor)).toEqual(["Yours", "Yours", "Yours"]);
+    expect([ANA, BRUNO, CARLA].map(tagFor)).toEqual(["Your team", "Your team", "Your team"]);
     expect(tagFor(STRANGER)).toBe("Shared with you");
   });
 });
@@ -121,12 +121,69 @@ describe("describeApproval", () => {
     expect(recover).toContain(`5 ADA goes to ${address(ANA)}.`);
   });
 
-  it("tells a pause from other changes", () => {
-    const paused = { ...params, paused: true };
-    expect(text({ kind: "propose", params: paused, applyAfter: 0 })).toMatch(/^Propose to pause/);
-    expect(text({ kind: "propose", params, applyAfter: 0 })).toMatch(/^Propose new rules/);
-    expect(text({ kind: "apply", params: paused })).toMatch(/^Pause this payroll/);
-    expect(text({ kind: "launch", params })).toContain("at most 1000 ADA each, with 7 days to claim");
+  const paused = { ...params, paused: true };
+  const running = { params, pending: null };
+  const stopped = { params: paused, pending: null };
+
+  it("names every rule of a new payroll", () => {
+    expect(text({ kind: "launch", params })).toBe(
+      [
+        "Create this payroll",
+        "Payments: running.",
+        "Salaries in: ADA.",
+        "Most per payslip: 1000 ADA.",
+        "Time to claim after a period ends: 7 days.",
+      ].join("\n"),
+    );
+  });
+
+  it("tells a pause, a resume and other changes apart, with each rule before and after", () => {
+    const pause = text({ kind: "propose", params: paused, applyAfter: 0, before: running });
+    expect(pause).toMatch(/^Propose to pause this payroll\nPayments: from running to paused\.\nThe other rules stay/);
+    const resume = text({ kind: "propose", params, applyAfter: 0, before: stopped });
+    expect(resume).toMatch(/^Propose to resume this payroll\nPayments: from paused to running\./);
+    const raise = text({ kind: "propose", params: { ...params, maxPerPayslip: 9_000_000_000n }, applyAfter: 0, before: running });
+    expect(raise).toMatch(/^Propose to change the rules of this payroll\nMost per payslip: from 1000 ADA to 9000 ADA\./);
+    expect(text({ kind: "apply", params: paused, before: running })).toMatch(/^Pause this payroll\nPayments: from running/);
+    expect(text({ kind: "apply", params, before: stopped })).toMatch(/^Resume this payroll\n/);
+  });
+
+  it("shows what a pause changes besides, and the change that it replaces", () => {
+    const more = text({
+      kind: "propose",
+      params: { ...paused, maxPerPayslip: 9_000_000_000n },
+      applyAfter: 0,
+      before: { params, pending: { params: { ...params, minClaimWindow: 86_400_000 }, applyAfter: 0 } },
+    });
+    expect(more).toContain("Most per payslip: from 1000 ADA to 9000 ADA.");
+    expect(more).toContain("It replaces a change that waits to be applied. Time to claim after a period ends: from 7 days to 1 day.");
+    expect(text({ kind: "propose", params: paused, applyAfter: 0, before: running })).not.toContain("replaces");
+  });
+
+  it("names a token that the app does not know by its whole policy and name", () => {
+    const fake = { policyId: "ab".repeat(28), assetName: "0014df10745553444d" };
+    const whole = `an unknown token, ${fake.policyId}.${fake.assetName}`;
+    expect(text({ kind: "launch", params: { ...params, payAsset: fake } })).toContain(`Salaries in: ${whole}.`);
+    expect(
+      text({ kind: "pay", salaries: [{ address: address(BRUNO), datum: { ...datum, vesting: [{ ...fake, total: 5n }] } }] }),
+    ).toContain(`5 units of ${whole} to ${address(BRUNO)}`);
+  });
+});
+
+describe("describePayroll", () => {
+  it("says which payroll it is, who runs it and how long its changes wait", () => {
+    expect(describePayroll(payroll, BRUNO, true)).toEqual({
+      lines: [
+        `Payroll ${"ab".repeat(32)}#1.`,
+        "Run by a team where 2 of 3 approve: Member 1 (key 01010101…), this wallet, Member 3 (key 03030303…).",
+        "Its changes wait at least 1 minute.",
+      ],
+      warning: null,
+    });
+  });
+
+  it("warns about a payroll that this browser does not know", () => {
+    expect(describePayroll(payroll, BRUNO, false).warning).toMatch(/does not know this payroll/);
   });
 });
 

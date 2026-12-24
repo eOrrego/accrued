@@ -51,14 +51,15 @@ export const APPLY_DELAY_MS = 60_000;
  * readEmployees reads the rows of the period form as the employees to pay,
  * skipping blank rows. Each address has to belong to `network`, and each
  * amount has to be greater than zero and at most `maxPerPayslip`, in the
- * payroll's `payAsset`. The list holds at most `MAX_EMPLOYEES_PER_PAYMENT`
- * employees, the most one transaction pays. Errors name the row by its
+ * payroll's `payAsset`. The list holds at most `max` employees, the most one
+ * transaction of the payroll pays. Errors name the row by its
  * position in the form.
  */
 export const readEmployees = (
   rows: EmployeeRow[],
   { maxPerPayslip, payAsset }: Pick<PayrollParams, "maxPerPayslip" | "payAsset">,
   network: string,
+  max = MAX_EMPLOYEES_PER_PAYMENT,
 ): Employee[] => {
   const prefix = network === "mainnet" ? "addr1" : "addr_test1";
   const employees = rows.flatMap((row, i) => {
@@ -83,8 +84,8 @@ export const readEmployees = (
   if (employees.length === 0) {
     throw new Error("the period cannot be paid because the employee list is empty");
   }
-  if (employees.length > MAX_EMPLOYEES_PER_PAYMENT) {
-    throw new Error(`field "employees" of the period must have at most ${MAX_EMPLOYEES_PER_PAYMENT} entries`);
+  if (employees.length > max) {
+    throw new Error(`field "employees" of the period must have at most ${max} entries`);
   }
   return employees;
 };
@@ -111,10 +112,18 @@ export const readPayrollParams = (
 /**
  * payBlocked says why the connected wallet cannot pay a period of the payroll
  * in `state`, or returns null when it can. A paused payroll blocks every
- * wallet, and only the employer's key can sign a payment.
+ * wallet, and only the employer can approve a payment. `registered` is whether
+ * the payslip credential is registered, or null when it was not found: without
+ * it nobody can claim.
  */
-export const payBlocked = (state: SettingsState, isEmployer: boolean): string | null => {
+export const payBlocked = (
+  { state, registered }: { state: SettingsState; registered: boolean | null },
+  isEmployer: boolean,
+): string | null => {
   if (state.params.paused) return "the period cannot be paid because the payroll is paused";
   if (!isEmployer) return "the period cannot be paid because this wallet is not the payroll's employer";
+  if (registered !== true) {
+    return "the period cannot be paid because the payslip credential of the payroll was not found, and nobody could claim without it. Refresh checks it again";
+  }
   return null;
 };

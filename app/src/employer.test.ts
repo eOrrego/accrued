@@ -39,6 +39,7 @@ describe("readEmployees", () => {
       `field "employees" of the period must have at most ${MAX_EMPLOYEES_PER_PAYMENT} entries`,
     );
     expect(readEmployees(rows.slice(1), LIMITS, "preprod")).toHaveLength(MAX_EMPLOYEES_PER_PAYMENT);
+    expect(() => readEmployees(rows.slice(0, 3), LIMITS, "preprod", 2)).toThrow("must have at most 2 entries");
   });
 
   it("rejects an address of another network", () => {
@@ -105,17 +106,23 @@ describe("claim window", () => {
 
 describe("payBlocked", () => {
   it("allows the employer to pay while the payroll runs", () => {
-    expect(payBlocked(state(false), true)).toBeNull();
+    expect(payBlocked({ state: state(false), registered: true }, true)).toBeNull();
   });
 
   it("blocks the payment while the payroll is paused", () => {
-    expect(payBlocked(state(true), true)).toBe("the period cannot be paid because the payroll is paused");
-    expect(payBlocked(state(true), false)).toBe("the period cannot be paid because the payroll is paused");
+    expect(payBlocked({ state: state(true), registered: true }, true)).toBe("the period cannot be paid because the payroll is paused");
+    expect(payBlocked({ state: state(true), registered: true }, false)).toBe("the period cannot be paid because the payroll is paused");
   });
 
   it("blocks a wallet that is not the employer", () => {
-    expect(payBlocked(state(false), false)).toBe(
+    expect(payBlocked({ state: state(false), registered: true }, false)).toBe(
       "the period cannot be paid because this wallet is not the payroll's employer",
     );
+  });
+
+  it("blocks a payroll whose payslips nobody could claim", () => {
+    for (const registered of [false, null]) {
+      expect(payBlocked({ state: state(false), registered }, true)).toMatch(/payslip credential of the payroll was not found/);
+    }
   });
 });

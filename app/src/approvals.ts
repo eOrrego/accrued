@@ -1,9 +1,11 @@
 import {
   type Approval,
-  describeAsset,
   formatAmount,
   isMember,
+  type PayAsset,
   type PayrollParams,
+  PREPROD_ASSETS,
+  sameAsset,
   type SettingsDeployment,
   type Team,
   teamOf,
@@ -76,28 +78,69 @@ export const approversWith = (team: Team, own: string, chosen: string[]): string
   return [own, ...picked.slice(0, team.required - 1)];
 };
 
-const rules = ({ maxPerPayslip, minClaimWindow, payAsset }: PayrollParams) =>
-  `Salaries in ${describeAsset(payAsset).ticker}, at most ${formatAmount(maxPerPayslip, payAsset)} each, with ` +
-  `${durationText(minClaimWindow)} to claim after a period ends.`;
+/** teamText writes how many members of `team` approve and who they are, with `own` as this wallet. */
+export const teamText = (team: Team, own: string): string => {
+  const names = team.members.map((member) => (member === own ? "this wallet" : memberLabel(team, member)));
+  return `${team.required} of ${team.members.length} approve: ${names.join(", ")}`;
+};
 
 const timeText = (ms: number) =>
   new Date(ms).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
+/** assetText names `asset` by its ticker, or by its whole policy and name when the app does not know it. */
+const assetText = ({ policyId, assetName }: PayAsset): string => {
+  const known = PREPROD_ASSETS.find((asset) => sameAsset(asset, { policyId, assetName }));
+  return known ? known.ticker : `an unknown token, ${policyId}.${assetName}`;
+};
+
+/** amountText writes an amount of `asset`, in base units when the app does not know its decimals. */
+const amountText = (amount: bigint, asset: PayAsset): string =>
+  PREPROD_ASSETS.some((known) => sameAsset(known, asset))
+    ? formatAmount(amount, asset)
+    : `${amount} units of ${assetText(asset)}`;
+
+/** The rules of a payroll, one line for each. */
+const rulesOf = ({ paused, maxPerPayslip, minClaimWindow, payAsset }: PayrollParams): [string, string][] => [
+  ["Payments", paused ? "paused" : "running"],
+  ["Salaries in", assetText(payAsset)],
+  ["Most per payslip", amountText(maxPerPayslip, payAsset)],
+  ["Time to claim after a period ends", durationText(minClaimWindow)],
+];
+
+const allRules = (params: PayrollParams) => rulesOf(params).map(([name, value]) => `${name}: ${value}.`);
+
+/** changes writes every rule that differs between two sets of rules, with both values. */
+const changes = (before: PayrollParams, after: PayrollParams): string[] => {
+  const next = rulesOf(after);
+  const lines = rulesOf(before).flatMap(([name, value], i) =>
+    value === next[i][1] ? [] : [`${name}: from ${value} to ${next[i][1]}.`],
+  );
+  return lines.length === 0 ? ["It changes no rule."] : [...lines, "The other rules stay as they are."];
+};
+
+const changeTitle = (verb: "Propose to" | "", before: PayrollParams, after: PayrollParams): string => {
+  const action =
+    before.paused === after.paused ? "change the rules of" : after.paused ? "pause" : "resume";
+  const text = verb === "" ? action : `${verb} ${action}`;
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)} this payroll`;
+};
+
 /**
  * describeApproval writes what a member approves: a title and one line for each
- * thing the transaction does, with every address in full.
+ * thing the transaction does, with every address in full. A change of the rules
+ * shows each rule before and after it.
  */
 export const describeApproval = (approval: Approval): { title: string; lines: string[] } => {
   switch (approval.kind) {
     case "launch":
-      return { title: "Create this payroll", lines: [rules(approval.params)] };
+      return { title: "Create this payroll", lines: allRules(approval.params) };
     case "pay":
       return {
         title: `Pay ${approval.salaries.length} ${approval.salaries.length === 1 ? "salary" : "salaries"}`,
         lines: approval.salaries.map(({ address, datum }) => {
           const [salary] = datum.vesting;
           return (
-            `${formatAmount(salary.total, salary)} to ${address}, accruing from ${timeText(datum.startTime)} ` +
+            `${amountText(salary.total, salary)} to ${address}, accruing from ${timeText(datum.startTime)} ` +
             `to ${timeText(datum.endTime)}. The team can recover what is not claimed by ${timeText(datum.recoveryTime)}.`
           );
         }),
@@ -105,17 +148,46 @@ export const describeApproval = (approval: Approval): { title: string; lines: st
     case "recover":
       return {
         title: "Recover an unclaimed salary",
-        lines: [`${formatAmount(approval.amount, approval.asset)} goes to ${approval.to}.`],
+        lines: [`${amountText(approval.amount, approval.asset)} goes to ${approval.to}.`],
       };
-    case "propose":
+    case "propose": {
+      const { params, before, applyAfter } = approval;
       return {
-        title: approval.params.paused ? "Propose to pause this payroll" : "Propose new rules for this payroll",
-        lines: [rules(approval.params), `It can be applied from ${timeText(approval.applyAfter)}.`],
+        title: changeTitle("Propose to", before.params, params),
+        lines: [
+          ...changes(before.params, params),
+          `It can be applied from ${timeText(applyAfter)}.`,
+          ...(before.pending
+            ? [`It replaces a change that waits to be applied. ${changes(before.params, before.pending.params).join(" ")}`]
+            : []),
+        ],
       };
+    }
     case "apply":
       return {
-        title: approval.params.paused ? "Pause this payroll" : "Apply the new rules of this payroll",
-        lines: [rules(approval.params)],
+        title: changeTitle("", approval.before.params, approval.params),
+        lines: changes(approval.before.params, approval.params),
       };
   }
 };
+
+/**
+ * describePayroll writes which payroll a member approves for: its id, who runs
+ * it and how long its changes wait. `known` says whether this browser had the
+ * payroll. A code carries its own payroll, so anyone can write one that names
+ * this wallet as a member.
+ */
+export const describePayroll = (
+  { seedUtxo, employer, applyDelay }: SettingsDeployment,
+  own: string,
+  known: boolean,
+): { lines: string[]; warning: string | null } => ({
+  lines: [
+    `Payroll ${seedUtxo.txHash}#${seedUtxo.outputIndex}.`,
+    ...(employer.kind === "team" ? [`Run by a team where ${teamText(employer, own)}.`] : []),
+    `Its changes wait at least ${durationText(applyDelay)}.`,
+  ],
+  warning: known
+    ? null
+    : "This browser does not know this payroll. Approve it only if your team told you about it, and check who approves.",
+});

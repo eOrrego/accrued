@@ -30,7 +30,7 @@ export const CopyButton = ({ value, label, children, className = "link" }: CopyP
     <button
       type="button"
       className={className}
-      title={value}
+      title={value.length > 200 ? label : value}
       aria-label={feedback || label}
       onClick={() => void copy()}
     >

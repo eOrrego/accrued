@@ -5,6 +5,7 @@ import {
   formatAmount,
   isAda,
   isMember,
+  maxEmployees,
   Payroll,
   type PayrollParams,
   type PayrollProvider,
@@ -16,7 +17,7 @@ import {
   ADA,
 } from "accrued-off-chain";
 import { ApproverPicker, ShareApproval, type Shared, shareOf } from "./TeamApproval";
-import { approversWith, memberLabel } from "./approvals";
+import { approversWith, memberLabel, teamText } from "./approvals";
 import { NETWORK, submitWithWallet, type Wallet, withReadRetry } from "./chain";
 import {
   durationText,
@@ -59,8 +60,9 @@ const keyOf = ({ instance }: Recoverable) => `${instance.input.txHash}#${instanc
 /**
  * EmployerView shows one payroll: its parameters with any pending change,
  * whether its payslip credential is registered, and the link to share with
- * employees. The employer pays a period from it to one or more employees and
- * recovers what each period left unclaimed once its recovery time passes. When
+ * employees. The employer pauses and resumes its payments, pays a period from it
+ * to one or more employees and recovers what each period left unclaimed once its
+ * recovery time passes. When
  * a team runs the payroll, each of those is signed here and shared with the
  * members who still have to approve it.
  * Periods are listed when this browser paid them.
@@ -132,6 +134,14 @@ export const EmployerView = ({
     void load();
   }, [load]);
 
+  /** refresh reads the payroll again, and drops the code of a transaction that the team already sent. */
+  const refresh = async () => {
+    await load();
+    if (shared === null) return;
+    const sent = (await provider.fetchUTxOs(shared.txHash).catch(() => [])).length > 0;
+    if (sent) setShared((current) => (current === shared ? null : current));
+  };
+
   const setRow = (index: number, change: Partial<EmployeeRow>) =>
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...change } : row)));
 
@@ -153,7 +163,7 @@ export const EmployerView = ({
     setDone(null);
     let employees;
     try {
-      employees = readEmployees(rows, status.state.params, NETWORK);
+      employees = readEmployees(rows, status.state.params, NETWORK, maxEmployees(deployment.employer));
     } catch (cause) {
       setError((cause as Error).message);
       return;
@@ -199,32 +209,45 @@ export const EmployerView = ({
     }
   };
 
-  const recover = async (item: Recoverable) => {
+  /** act builds, signs and sends an action other than a payment, or shares it with the team. */
+  const act = async (key: string, build: () => Promise<BuiltTx>, label: string, failure: string) => {
     setError(null);
     setDone(null);
     setShared(null);
-    setBusy({ key: keyOf(item), step: "Building the recovery" });
+    setBusy({ key, step: "Building the transaction" });
     try {
-      const built = await payroll.recover(item);
-      if (await share(built, keyOf(item))) return;
-      const txHash = await submitWithWallet(built, wallet, provider, (step) =>
-        setBusy({ key: keyOf(item), step }),
-      );
-      setDone({ label: "Recovered", txHash });
+      const built = await build();
+      if (await share(built, key)) return;
+      const txHash = await submitWithWallet(built, wallet, provider, (step) => setBusy({ key, step }));
+      setDone({ label, txHash });
       await load();
     } catch (cause) {
-      setError(`the salary cannot be recovered because ${(cause as Error).message}`);
+      setError(`${failure} because ${(cause as Error).message}`);
     } finally {
       setBusy(null);
     }
   };
 
-  const blocked = status === null ? null : payBlocked(status.state, isEmployer);
+  const recover = (item: Recoverable) =>
+    act(keyOf(item), () => payroll.recover(item), "Recovered", "the salary cannot be recovered");
+
+  const togglePause = ({ params }: SettingsState) =>
+    act(
+      "propose",
+      async () => (await payroll.settings.proposeParams({ ...params, paused: !params.paused })).built,
+      "Proposed",
+      "the change cannot be proposed",
+    );
+
+  const applyChange = () =>
+    act("apply", () => payroll.settings.apply(), "Applied", "the change cannot be applied");
+
+  const blocked = status === null ? null : payBlocked(status, isEmployer);
 
   const payment = useMemo(() => {
     if (!status || blocked || rows.every(({ address, amount }) => !address.trim() && !amount.trim())) return null;
-    return preview(() => readEmployees(rows, status.state.params, NETWORK));
-  }, [status, blocked, rows]);
+    return preview(() => readEmployees(rows, status.state.params, NETWORK, maxEmployees(deployment.employer)));
+  }, [status, blocked, rows, deployment]);
   const invalid = payment?.error?.match(/field "(address|amount)" of employee (\d+)/);
   const invalidRow = Number(invalid?.[2]) - 1;
   const payAsset = status?.state.params.payAsset ?? ADA;
@@ -236,7 +259,7 @@ export const EmployerView = ({
       <div className="section-head">
         <h2>Payroll</h2>
         <span>
-          <button className="link" onClick={() => void load()} disabled={busy !== null}>
+          <button className="link" onClick={() => void refresh()} disabled={busy !== null}>
             Refresh
           </button>{" "}
           <button className="link" onClick={onBack} disabled={busy !== null}>
@@ -283,7 +306,7 @@ export const EmployerView = ({
             <dt>Employer</dt>
             <dd>
               {deployment.employer.kind === "team" ? (
-                `a team of ${deployment.employer.members.length}, ${deployment.employer.required} approve${isEmployer ? ", this wallet included" : ""}`
+                `a team where ${teamText(deployment.employer, walletKeyHash)}`
               ) : isEmployer ? (
                 "this wallet"
               ) : (
@@ -291,6 +314,33 @@ export const EmployerView = ({
               )}
             </dd>
           </dl>
+        )}
+        {team && isEmployer && (
+          <ApproverPicker
+            others={others.map((key) => ({ key, label: memberLabel(team, key) }))}
+            count={team.required - 1}
+            chosen={payroll.approvers.filter((member) => member !== walletKeyHash)}
+            disabled={busy !== null}
+            onChange={setChosen}
+          />
+        )}
+        {status && isEmployer && (
+          <p className="actions">
+            {status.state.pending && now >= status.state.pending.applyAfter && (
+              <button className="link" onClick={() => void applyChange()} disabled={busy !== null}>
+                {busy?.key === "apply" ? busy.step : "Apply the pending change"}
+              </button>
+            )}
+            {status.state.pending?.params.paused !== !status.state.params.paused && (
+              <button className="link" onClick={() => void togglePause(status.state)} disabled={busy !== null}>
+                {busy?.key === "propose"
+                  ? busy.step
+                  : status.state.params.paused
+                    ? "Propose to resume payments"
+                    : "Propose to pause payments"}
+              </button>
+            )}
+          </p>
         )}
         <div className="field">
           <label className="label" htmlFor="share-link">Link for employees</label>
@@ -373,15 +423,6 @@ export const EmployerView = ({
             ))}
           </select>
         </label>
-        {team && isEmployer && (
-          <ApproverPicker
-            others={others.map((key) => ({ key, label: memberLabel(team, key) }))}
-            count={team.required - 1}
-            chosen={payroll.approvers.filter((member) => member !== walletKeyHash)}
-            disabled={busy !== null}
-            onChange={setChosen}
-          />
-        )}
         <p className={payment?.error ? "error" : "summary"} id="payment-summary" aria-live="polite">
           {status === null ? (
             error ? "Refresh to load the payroll before paying." : "Waiting for the payroll rules."
